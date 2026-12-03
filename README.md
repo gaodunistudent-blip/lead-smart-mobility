@@ -82,6 +82,27 @@ Vercel can also detect these settings automatically from the `package.json` scri
 └── package-lock.json
 ```
 
+## Programming Fundamentals assignments
+
+The `Jobsheet12/` folder contains independent Java assignments:
+
+```text
+Jobsheet12/
+├── README.md
+├── Assignment1/TabungKerucut09.java
+├── Assignment2/BankSampah09.java
+├── Assignment3A/RekapLaundry09.java
+└── Assignment3B/RekapLaundry09.java
+```
+
+Compile and run each assignment from its folder, for example:
+
+```powershell
+cd Jobsheet12\Assignment1
+javac TabungKerucut09.java
+java TabungKerucut09
+```
+
 ## Data, privacy, and prototype limitations
 
 - There is no backend. Demo profile data, vehicles, saved places, language preference, and journey history are stored in this browser's `localStorage`.
