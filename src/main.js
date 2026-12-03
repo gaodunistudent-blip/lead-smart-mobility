@@ -28,6 +28,7 @@ function loadClassicScript(src) {
 async function startApp() {
     await loadClassicScript('/i18n-global.js');
     await loadClassicScript('/lead-app.js');
+    await loadClassicScript('/lead-assistant.js');
     window.initializeApp();
 }
 
@@ -39,3 +40,12 @@ startApp().catch((error) => {
         status.textContent = `The app could not start: ${error.message}`;
     }
 });
+
+if ('serviceWorker' in navigator && (
+    location.protocol === 'https:' ||
+    ['localhost', '127.0.0.1'].includes(location.hostname)
+)) {
+    navigator.serviceWorker.register('/service-worker.js').catch((error) => {
+        console.warn('LEAD offline app shell could not be cached:', error);
+    });
+}

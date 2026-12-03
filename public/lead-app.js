@@ -12,6 +12,18 @@ const AppState = {
     marker: null,
     accuracyCircle: null,
     routeLayer: null,
+    routePreviewLayers: [],
+    routeOptions: [],
+    routeWeatherComparison: null,
+    routeRequestId: 0,
+    navigationMarker: null,
+    navigationStepIndex: 0,
+    navigationLastRerouteAt: 0,
+    navigationRequestId: 0,
+    navigationController: null,
+    navigationVoiceEnabled: true,
+    navigationLastSpokenStep: null,
+    navigationArrivalAnnounced: false,
     placeMarkers: null,
     cityPlaceMarkers: null,
     places: [],
@@ -19,20 +31,113 @@ const AppState = {
     placeSearchError: '',
     routeWeather: null,
     dismissedRainAlertKey: null,
+    assistantHistory: [],
+    assistantSearchContext: null,
+    assistantResults: [],
+    assistantSelectedPlace: null,
+    assistantEngine: 'local',
+    assistantRequestId: 0,
     routeTimeZone: 'Asia/Jakarta',
     voiceRecognition: null,
     isVoiceActive: false,
     selectedCity: null,
     journeyHistory: [],
+    visitedPlaces: [],
     savedPlaces: [],
     sharedLists: [],
+    offlineMaps: [],
     activeSharedListId: null,
+    activeJourneyId: null,
+    sharingJourneyId: null,
     cityPlacesCache: {},
     cityClockTimer: null,
     isDemoMode: false,
     useRealAPIs: true,
     watchId: null,
     initialized: false
+};
+
+const FREE_PLACE_CATEGORY_IDS = new Set([
+    'restaurants', 'cafes', 'hospitals', 'clinics', 'pharmacies',
+    'fuel', 'supermarkets', 'parks', 'attractions'
+]);
+const FREE_PLACE_RESULTS_LIMIT = 6;
+const PREMIUM_JOURNEY_SHARE_LIMIT = 10;
+const NAVIGATION_TEXT = {
+    en: {
+        nextTurn: 'NEXT TURN',
+        continue: 'Continue to your destination',
+        arrived: 'You are arriving at your destination',
+        rerouting: 'Finding a new route…',
+        routeUpdated: 'Route updated',
+        rerouteFailed: 'Could not update the route. Follow the visible route and try again.',
+        unavailable: 'Turn-by-turn guidance is unavailable for this estimated route.',
+        gpsWaiting: 'Waiting for GPS location…',
+        turn: 'Turn {direction}',
+        inDistance: 'In {distance}, turn {direction}',
+        gpsNavigation: 'GPS navigation',
+        depart: 'Head {direction}',
+        roundabout: 'At the roundabout, take exit {exit}',
+        merge: 'Merge {direction}',
+        fork: 'At the fork, keep {direction}',
+        ramp: 'Take the ramp {direction}',
+        onRamp: 'Take the ramp {direction}',
+        arrive: 'You have arrived',
+        left: 'left',
+        right: 'right',
+        straight: 'straight',
+        slightLeft: 'slightly left',
+        slightRight: 'slightly right',
+        sharpLeft: 'sharply left',
+        sharpRight: 'sharply right',
+        uturn: 'around',
+        remaining: 'remaining',
+        distance: 'distance',
+        approaching: 'Approaching destination',
+        recenter: 'Recenter',
+        arrivedButton: 'Arrived',
+        end: 'End',
+        inMeters: 'In {distance}, {instruction}',
+        minutes: '{minutes} min',
+        hours: '{hours} hr {minutes} min'
+    },
+    id: {
+        nextTurn: 'ARAH BERIKUTNYA',
+        continue: 'Lanjutkan menuju tujuan',
+        arrived: 'Anda hampir tiba di tujuan',
+        rerouting: 'Mencari rute baru…',
+        routeUpdated: 'Rute diperbarui',
+        rerouteFailed: 'Rute tidak dapat diperbarui. Ikuti rute yang terlihat dan coba lagi.',
+        unavailable: 'Panduan belokan tidak tersedia untuk rute perkiraan ini.',
+        gpsWaiting: 'Menunggu lokasi GPS…',
+        turn: 'Belok {direction}',
+        inDistance: 'Dalam {distance}, belok {direction}',
+        gpsNavigation: 'Navigasi GPS',
+        depart: 'Mulai ke arah {direction}',
+        roundabout: 'Di bundaran, ambil jalan keluar {exit}',
+        merge: 'Bergabung ke arah {direction}',
+        fork: 'Di percabangan, tetap ke {direction}',
+        ramp: 'Ambil jalan ramp ke {direction}',
+        onRamp: 'Masuk ke jalan ramp ke {direction}',
+        arrive: 'Anda telah tiba',
+        left: 'kiri',
+        right: 'kanan',
+        straight: 'lurus',
+        slightLeft: 'sedikit ke kiri',
+        slightRight: 'sedikit ke kanan',
+        sharpLeft: 'tajam ke kiri',
+        sharpRight: 'tajam ke kanan',
+        uturn: 'putar balik',
+        remaining: 'tersisa',
+        distance: 'jarak',
+        approaching: 'Mendekati tujuan',
+        recenter: 'Pusatkan',
+        arrivedButton: 'Tiba',
+        end: 'Akhiri',
+        inMeters: 'Dalam {distance}, {instruction}',
+        minutes: '{minutes} menit',
+        hours: '{hours} jam {minutes} menit'
+    }
 };
 
 // API Configuration
@@ -365,7 +470,9 @@ function getListWeeklyStats(list, now = new Date()) {
         currentWeek,
         completedThisWeek,
         streak,
-        points: Number(list.points) || visitedWeeks.size * 50
+        points: Number(list.points) || visitedWeeks.size * 50,
+        visitCount: (list.visits || []).length,
+        uniquePlaces: new Set((list.visits || []).map(visit => String(visit.placeId))).size
     };
 }
 
@@ -380,17 +487,15 @@ function initializeApp() {
     setWeatherLabel('Allow location to show local weather');
     updateLocationStatus();
     checkGeolocation();
+    initializeAssistantLanguage();
     updateVoiceSamplePhrases();
     renderCategoryBrowser();
 
-    // Auto-start demo mode if no user data exists
-    if (!AppState.currentUser) {
-        addDemoButton();
-    } else {
-        showScreen('home-screen');
-    }
+    showScreen('home-screen');
     renderSharedLists();
     processSharedListInvite();
+    processSharedJourneyInvite();
+    processReferralInvite();
 }
 
 function addDemoButton() {
@@ -426,6 +531,8 @@ function changeAppLanguage(lang) {
     setLanguage(lang);
     // Update the select to reflect current language
     document.getElementById('setting-language').value = lang;
+    changeVoiceLanguage(lang);
+    if (AppState.isNavigating && AppState.currentLocation) updateNavigationGuidance(AppState.currentLocation);
 }
 
 function startDemoMode() {
@@ -445,13 +552,17 @@ function startDemoMode() {
             id: 1,
             type: 'motorcycle',
             brand: 'Honda Vario 150',
-            plate: 'B 4567 XYZ'
+            plate: 'B 4567 XYZ',
+            color: '#c62828',
+            finish: 'gloss'
         },
         {
             id: 2,
             type: 'ev',
             brand: 'Tesla Model 3',
             plate: 'B 1234 ABC',
+            color: '#546e7a',
+            finish: 'metallic',
             battery: 75,
             range: 400
         },
@@ -460,6 +571,8 @@ function startDemoMode() {
             type: 'truck',
             brand: 'Hino 300',
             plate: 'B 7890 DEF',
+            color: '#d58a32',
+            finish: 'standard',
             height: 3.2,
             width: 2.4,
             weight: 5
@@ -472,6 +585,7 @@ function startDemoMode() {
     // Add demo journey history
     AppState.journeyHistory = [
         {
+            id: 'demo-journey-today',
             from: 'Home',
             to: 'Warung Bu Sri',
             createdAt: new Date().toISOString(),
@@ -481,6 +595,7 @@ function startDemoMode() {
             time: '15 min'
         },
         {
+            id: 'demo-journey-yesterday',
             from: 'Office',
             to: 'RS Umum Pusat',
             createdAt: new Date(Date.now() - 86400000).toISOString(),
@@ -496,6 +611,7 @@ function startDemoMode() {
         samplePlaces[0],
         samplePlaces[3]
     ];
+    AppState.visitedPlaces = [];
 
     saveUserData();
     updateUI();
@@ -534,6 +650,9 @@ function showScreen(screenId) {
         setTimeout(() => {
             if (AppState.map) {
                 AppState.map.invalidateSize();
+                if (AppState.isNavigating && AppState.currentLocation) {
+                    AppState.map.setView([AppState.currentLocation.lat, AppState.currentLocation.lng], Math.max(AppState.map.getZoom(), 16));
+                }
             }
         }, 100);
     }
@@ -595,13 +714,16 @@ function handleLogin(event) {
     const username = document.getElementById('login-username').value;
     const password = document.getElementById('login-password').value;
 
-    // Simulated login
+    // Demo profiles are restored by identity; passwords are never saved.
     if (username && password) {
-        AppState.currentUser = {
-            username: username,
-            email: username + '@email.com',
-            isPremium: false
-        };
+        const accounts = JSON.parse(localStorage.getItem('lead_demo_accounts') || '{}');
+        const identity = username.trim().toLowerCase();
+        const existingAccount = Object.values(accounts).find(account =>
+            account.email?.toLowerCase() === identity || account.username?.toLowerCase() === identity
+        );
+        AppState.currentUser = existingAccount
+            ? { ...existingAccount }
+            : { username: username.trim(), email: username.trim() + '@email.com', isPremium: false };
         saveUserData();
         updateUI();
         showScreen('home-screen');
@@ -614,9 +736,16 @@ function handleRegister(event) {
     const email = document.getElementById('reg-email').value;
     const password = document.getElementById('reg-password').value;
     const language = document.getElementById('reg-language').value;
+    const referralCode = document.getElementById('reg-referral-code').value.trim().toUpperCase();
 
     // Simulated registration
     if (username && email && password) {
+        const accounts = JSON.parse(localStorage.getItem('lead_demo_accounts') || '{}');
+        if (accounts[email.trim().toLowerCase()]) {
+            alert('This demo email already has a profile. Sign in with that email to continue.');
+            return;
+        }
+        if (referralCode) recordReferralSignup(referralCode, email);
         AppState.currentUser = {
             username: username,
             email: email,
@@ -630,22 +759,28 @@ function handleRegister(event) {
 }
 
 function handleLogout() {
+    if (AppState.activeJourneyId) finishActiveJourney(false, 'logout');
+    if (AppState.currentUser) saveDemoAccount(AppState.currentUser);
     AppState.currentUser = null;
     AppState.activeVehicle = null;
     stopLocationWatch();
     saveUserData();
-    addDemoButton();
-    showScreen('welcome-screen');
+    showScreen('home-screen');
 }
 
 // Data Persistence
 function saveUserData() {
+    if (AppState.currentUser) saveDemoAccount(AppState.currentUser);
     localStorage.setItem('lead_user', JSON.stringify(AppState.currentUser));
     localStorage.setItem('lead_vehicles', JSON.stringify(AppState.vehicles));
     localStorage.setItem('lead_active_vehicle', JSON.stringify(AppState.activeVehicle));
     localStorage.setItem('lead_journey_history', JSON.stringify(AppState.journeyHistory));
+    localStorage.setItem('lead_visited_places', JSON.stringify(AppState.visitedPlaces));
     localStorage.setItem('lead_saved_places', JSON.stringify(AppState.savedPlaces));
     localStorage.setItem('lead_shared_lists', JSON.stringify(AppState.sharedLists));
+    localStorage.setItem('lead_offline_maps', JSON.stringify(AppState.offlineMaps));
+    if (AppState.activeJourneyId) localStorage.setItem('lead_active_journey_id', AppState.activeJourneyId);
+    else localStorage.removeItem('lead_active_journey_id');
 }
 
 function loadUserData() {
@@ -653,8 +788,11 @@ function loadUserData() {
     const vehicles = localStorage.getItem('lead_vehicles');
     const activeVehicle = localStorage.getItem('lead_active_vehicle');
     const journeyHistory = localStorage.getItem('lead_journey_history');
+    const visitedPlaces = localStorage.getItem('lead_visited_places');
     const savedPlaces = localStorage.getItem('lead_saved_places');
     const sharedLists = localStorage.getItem('lead_shared_lists');
+    const offlineMaps = localStorage.getItem('lead_offline_maps');
+    const activeJourneyId = localStorage.getItem('lead_active_journey_id');
 
     if (user) {
         AppState.currentUser = JSON.parse(user);
@@ -668,22 +806,51 @@ function loadUserData() {
     if (journeyHistory) {
         AppState.journeyHistory = JSON.parse(journeyHistory);
     }
+    AppState.journeyHistory.forEach((journey, index) => {
+        if (!journey.id) journey.id = `legacy-journey-${Date.parse(journey.createdAt || journey.timestamp || '') || index}`;
+    });
+    if (visitedPlaces) {
+        AppState.visitedPlaces = JSON.parse(visitedPlaces);
+    }
     if (savedPlaces) {
         AppState.savedPlaces = JSON.parse(savedPlaces);
     }
     if (sharedLists) {
         AppState.sharedLists = JSON.parse(sharedLists);
     }
+    if (offlineMaps) {
+        AppState.offlineMaps = JSON.parse(offlineMaps);
+    }
+    if (activeJourneyId && AppState.journeyHistory.some(journey =>
+        journey.id === activeJourneyId && journey.status === 'in-progress'
+    )) {
+        AppState.activeJourneyId = activeJourneyId;
+        AppState.isNavigating = true;
+    }
 
     updateUI();
 }
 
 function updateUI() {
+    ensureReferralCode();
+    syncReferralPremiumAccess();
     const premiumStatus = document.getElementById('premium-status');
     const premiumCta = document.getElementById('premium-cta-label');
     const hasPremium = Boolean(AppState.currentUser?.isPremium);
-    if (premiumStatus) premiumStatus.textContent = hasPremium ? 'Premium demo active' : 'Demo access available';
-    if (premiumCta) premiumCta.textContent = hasPremium ? 'Premium demo active' : 'Enable Premium demo';
+    const referralMonthActive = AppState.currentUser?.premiumSource === 'referral';
+    if (premiumStatus) premiumStatus.textContent = referralMonthActive
+        ? `Referral month active · through ${formatTimestampInTimeZone(AppState.currentUser.premiumExpiresAt, 'Asia/Jakarta')}`
+        : hasPremium ? 'Premium demo active' : 'Free plan · demo upgrade available';
+    if (premiumCta) premiumCta.textContent = hasPremium ? 'Premium active' : 'Try Premium demo';
+    updatePremiumGateNotice();
+    ensureReferralCode();
+    renderReferralProgress();
+    renderOfflineMapPacks();
+    renderActiveJourneyBanner();
+    syncDiscoveryPreferencesForm();
+    renderCategoryBrowser(document.getElementById('category-search')?.value || '');
+    document.getElementById('guest-account-actions')?.classList.toggle('hidden', Boolean(AppState.currentUser));
+    document.getElementById('profile-logout')?.classList.toggle('hidden', !AppState.currentUser);
 
     if (AppState.currentUser) {
         document.getElementById('user-name').textContent = t('welcome') + ', ' + AppState.currentUser.username;
@@ -692,6 +859,8 @@ function updateUI() {
 
         if (AppState.activeVehicle) {
             document.getElementById('active-vehicle').textContent = AppState.activeVehicle.brand || t('noVehicle');
+            const vehicleIcon = document.querySelector('.active-vehicle-card .vehicle-mini-icon');
+            if (vehicleIcon) vehicleIcon.style.setProperty('--vehicle-color', getSafeVehicleColor(AppState.activeVehicle.color));
         }
 
         // Update premium badge
@@ -712,11 +881,137 @@ function updateUI() {
             langSelect.value = currentLanguage;
         }
 
-        // Load journey history if on history screen
         loadJourneyHistory();
 
         // Load saved places if on saved places screen
         loadSavedPlaces();
+    }
+}
+
+function hasPremiumAccess() {
+    return Boolean(AppState.currentUser?.isPremium);
+}
+
+function requirePremiumForFeature(featureId, message = 'Try the Premium demo to unlock this feature.') {
+    if (hasPremiumAccess()) return true;
+    AppState.pendingPremiumFeature = featureId;
+    AppState.pendingPremiumNotice = message;
+    showScreen('premium-screen');
+    updatePremiumGateNotice();
+    const target = document.getElementById(`benefit-${featureId}`);
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return false;
+}
+
+function updatePremiumGateNotice() {
+    const notice = document.getElementById('premium-feature-notice');
+    if (!notice) return;
+    const message = hasPremiumAccess() ? '' : AppState.pendingPremiumNotice || '';
+    notice.textContent = message;
+    notice.classList.toggle('hidden', !message);
+}
+
+function ensureReferralCode() {
+    if (!AppState.currentUser) return '';
+    if (!AppState.currentUser.referralCode) {
+        const randomPart = Math.random().toString(36).slice(2, 8).toUpperCase().padEnd(6, '0');
+        AppState.currentUser.referralCode = `LEAD-${randomPart}`;
+        localStorage.setItem('lead_user', JSON.stringify(AppState.currentUser));
+    }
+    saveDemoAccount(AppState.currentUser);
+    return AppState.currentUser.referralCode;
+}
+
+function syncReferralPremiumAccess() {
+    const user = AppState.currentUser;
+    if (!user?.referralCode) return;
+    const reward = localStorage.getItem(`lead_referral_reward_${user.referralCode}`);
+    const expiresAt = reward ? JSON.parse(reward).expiresAt : '';
+    const rewardIsActive = expiresAt && Date.parse(expiresAt) > Date.now();
+    if (rewardIsActive) {
+        user.isPremium = true;
+        user.premiumSource = 'referral';
+        user.premiumExpiresAt = expiresAt;
+    } else if (user.premiumSource === 'referral') {
+        user.isPremium = false;
+        delete user.premiumSource;
+        delete user.premiumExpiresAt;
+    }
+    localStorage.setItem('lead_user', JSON.stringify(user));
+    saveDemoAccount(user);
+}
+
+function saveDemoAccount(user) {
+    if (!user?.email) return;
+    const accounts = JSON.parse(localStorage.getItem('lead_demo_accounts') || '{}');
+    accounts[user.email.toLowerCase()] = {
+        username: user.username,
+        email: user.email,
+        language: user.language,
+        isPremium: Boolean(user.isPremium),
+        referralCode: user.referralCode,
+        discoveryPreferences: user.discoveryPreferences || [],
+        premiumSource: user.premiumSource,
+        premiumExpiresAt: user.premiumExpiresAt
+    };
+    localStorage.setItem('lead_demo_accounts', JSON.stringify(accounts));
+}
+
+function getReferralSignups(code) {
+    const normalizedCode = String(code || '').trim().toUpperCase();
+    const records = JSON.parse(localStorage.getItem('lead_referral_signups') || '[]');
+    return records.filter(record => record.code === normalizedCode);
+}
+
+function recordReferralSignup(code, email) {
+    const normalizedCode = String(code || '').trim().toUpperCase();
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!/^LEAD-[A-Z0-9]{6,12}$/.test(normalizedCode) || !normalizedEmail) return false;
+
+    const records = JSON.parse(localStorage.getItem('lead_referral_signups') || '[]');
+    if (records.some(record => record.code === normalizedCode && record.email === normalizedEmail)) return false;
+    records.push({ code: normalizedCode, email: normalizedEmail, registeredAt: new Date().toISOString() });
+    localStorage.setItem('lead_referral_signups', JSON.stringify(records));
+
+    const rewardKey = `lead_referral_reward_${normalizedCode}`;
+    if (getReferralSignups(normalizedCode).length >= 3 && !localStorage.getItem(rewardKey)) {
+        const grantedAt = new Date();
+        const originalDay = grantedAt.getDate();
+        const expiresAt = new Date(grantedAt.getFullYear(), grantedAt.getMonth() + 1, 1);
+        const lastDay = new Date(expiresAt.getFullYear(), expiresAt.getMonth() + 1, 0).getDate();
+        expiresAt.setDate(Math.min(originalDay, lastDay));
+        localStorage.setItem(rewardKey, JSON.stringify({
+            grantedAt: grantedAt.toISOString(),
+            expiresAt: expiresAt.toISOString()
+        }));
+    }
+    renderReferralProgress();
+    return true;
+}
+
+function renderReferralProgress() {
+    const code = ensureReferralCode();
+    const codeTargets = ['profile-referral-code', 'premium-referral-code'];
+    codeTargets.forEach(id => {
+        const element = document.getElementById(id);
+        if (element) element.textContent = code || 'Sign in to get a code';
+    });
+
+    const label = document.getElementById('referral-progress-label');
+    const status = document.getElementById('referral-reward-status');
+    const bar = document.getElementById('referral-progress-bar');
+    if (!label || !status || !bar) return;
+    const count = code ? Math.min(3, getReferralSignups(code).length) : 0;
+    const reward = code ? localStorage.getItem(`lead_referral_reward_${code}`) : null;
+    label.textContent = `${count} of 3 new registrations`;
+    bar.style.width = `${count / 3 * 100}%`;
+    if (reward) {
+        const details = JSON.parse(reward);
+        status.textContent = `Demo month earned · through ${formatTimestampInTimeZone(details.expiresAt, 'Asia/Jakarta')}`;
+        status.classList.add('earned');
+    } else {
+        status.textContent = count === 3 ? 'Reward eligible in this demo' : '1 month reward at 3';
+        status.classList.remove('earned');
     }
 }
 
@@ -730,7 +1025,7 @@ function initializeMap() {
             minZoom: 4,
             maxZoom: 19,
             worldCopyJump: true,
-            zoomControl: true
+            zoomControl: false
         }).setView(indonesiaCenter, indonesiaZoom);
         AppState.placeMarkers = L.layerGroup().addTo(AppState.map);
 
@@ -746,7 +1041,7 @@ function initializeMap() {
             if (error) error.classList.add('hidden');
         });
 
-        const locationControl = L.control({ position: 'topleft' });
+        const locationControl = L.control({ position: 'bottomright' });
         locationControl.onAdd = function(map) {
             const div = L.DomUtil.create('div', 'leaflet-bar leaflet-control leaflet-control-custom');
             const button = L.DomUtil.create('button', 'map-location-control', div);
@@ -774,7 +1069,8 @@ function initializeMap() {
             fillOpacity: 0.1,
             weight: 1
         }).addTo(AppState.map);
-        L.control.scale({ imperial: false }).addTo(AppState.map);
+        L.control.zoom({ position: 'topright' }).addTo(AppState.map);
+        L.control.scale({ imperial: false, position: 'topright' }).addTo(AppState.map);
 
     } catch (error) {
         console.error('Map initialization error:', error);
@@ -836,10 +1132,13 @@ function checkGeolocation() {
                 AppState.currentLocation = {
                     lat: position.coords.latitude,
                     lng: position.coords.longitude,
-                    accuracy: position.coords.accuracy
+                    accuracy: position.coords.accuracy,
+                    heading: position.coords.heading,
+                    speed: position.coords.speed
                 };
                 updateMapLocation();
                 startLocationWatch();
+                updateActiveNavigation(position.coords);
                 fetchWeather().catch((error) => console.error('Weather request failed:', error));
                 updateLocationStatus();
             },
@@ -866,10 +1165,14 @@ function startLocationWatch() {
                 AppState.currentLocation = {
                     lat: position.coords.latitude,
                     lng: position.coords.longitude,
-                    accuracy: position.coords.accuracy
+                    accuracy: position.coords.accuracy,
+                    heading: position.coords.heading,
+                    speed: position.coords.speed
                 };
                 updateMapLocation();
                 updateLocationStatus();
+                updateActiveNavigation(position.coords);
+                checkActiveJourneyArrival(position.coords);
             },
             (error) => {
                 handleGeolocationError(error);
@@ -912,8 +1215,10 @@ function handleGeolocationError(error) {
 
 function centerOnCurrentLocation() {
     if (AppState.currentLocation && AppState.map) {
-        AppState.map.setView([AppState.currentLocation.lat, AppState.currentLocation.lng], 15);
+        startLocationWatch();
+        AppState.map.setView([AppState.currentLocation.lat, AppState.currentLocation.lng], AppState.isNavigating ? 17 : 15);
         updateMapLocation();
+        if (AppState.isNavigating) updateActiveNavigation(AppState.currentLocation);
     } else {
         AppState.locationError = 'Location is not available. Allow location access or browse the map manually.';
         updateLocationStatus();
@@ -924,15 +1229,301 @@ function centerOnCurrentLocation() {
 function updateMapLocation() {
     if (AppState.currentLocation && AppState.map) {
         AppState.marker.setLatLng([AppState.currentLocation.lat, AppState.currentLocation.lng]);
-        AppState.marker.setOpacity(1);
+        AppState.marker.setOpacity(AppState.isNavigating ? 0 : 1);
         AppState.marker.bindPopup(t('yourLocation'));
         AppState.accuracyCircle.setLatLng([AppState.currentLocation.lat, AppState.currentLocation.lng]);
         AppState.accuracyCircle.setRadius(Math.min(AppState.currentLocation.accuracy || 0, 1000));
+        AppState.accuracyCircle.setStyle({
+            opacity: AppState.isNavigating ? 0 : 1,
+            fillOpacity: AppState.isNavigating ? 0 : 0.1
+        });
 
         if (!AppState.locationInitialized) {
             AppState.map.setView([AppState.currentLocation.lat, AppState.currentLocation.lng], 15);
             AppState.locationInitialized = true;
         }
+    }
+}
+
+function navigationText(key, values = {}) {
+    const language = currentLanguage === 'id' ? 'id' : 'en';
+    const template = NAVIGATION_TEXT[language][key] || NAVIGATION_TEXT.en[key] || key;
+    return template.replace(/\{(\w+)\}/g, (match, name) =>
+        Object.prototype.hasOwnProperty.call(values, name) ? String(values[name]) : match
+    );
+}
+
+function formatNavigationDistance(meters) {
+    const distance = Math.max(0, Number(meters) || 0);
+    if (distance < 1000) return `${Math.max(0, Math.round(distance / 10) * 10)} m`;
+    return `${(distance / 1000).toFixed(distance >= 10000 ? 0 : 1)} km`;
+}
+
+function formatNavigationTime(seconds) {
+    const minutes = Math.max(0, Math.round((Number(seconds) || 0) / 60));
+    if (minutes < 60) return navigationText('minutes', { minutes });
+    return navigationText('hours', {
+        hours: Math.floor(minutes / 60),
+        minutes: minutes % 60
+    });
+}
+
+function getNavigationDirection(modifier) {
+    const directions = {
+        left: 'left',
+        right: 'right',
+        straight: 'straight',
+        'slight left': 'slightLeft',
+        'slight right': 'slightRight',
+        'sharp left': 'sharpLeft',
+        'sharp right': 'sharpRight',
+        uturn: 'uturn',
+        'uturn left': 'uturn',
+        'uturn right': 'uturn'
+    };
+    return navigationText(directions[modifier] || 'straight');
+}
+
+function getNavigationInstruction(step) {
+    if (!step) return navigationText('continue');
+    if (step.maneuverType === 'arrive') return navigationText('arrive');
+    if (step.maneuverType === 'roundabout' || step.maneuverType === 'rotary') {
+        return navigationText('roundabout', { exit: step.exit || 'next' });
+    }
+    const direction = getNavigationDirection(step.modifier);
+    if (step.maneuverType === 'depart') return navigationText('depart', { direction });
+    if (step.maneuverType === 'merge') return navigationText('merge', { direction });
+    if (step.maneuverType === 'fork') return navigationText('fork', { direction });
+    if (step.maneuverType === 'on ramp') return navigationText('onRamp', { direction });
+    if (step.maneuverType === 'off ramp' || step.maneuverType === 'ramp') return navigationText('ramp', { direction });
+    return navigationText('turn', { direction });
+}
+
+function getRouteProgress(route, location) {
+    const coordinates = route.geometry?.coordinates || [];
+    if (coordinates.length < 2) return { progressMeters: 0, distanceFromRouteMeters: Infinity };
+
+    let geometryLength = 0;
+    let nearestDistance = Infinity;
+    let nearestProgress = 0;
+    for (let index = 1; index < coordinates.length; index += 1) {
+        const [startLng, startLat] = coordinates[index - 1];
+        const [endLng, endLat] = coordinates[index];
+        const meanLatitude = ((startLat + endLat + location.lat) / 3) * Math.PI / 180;
+        const scaleX = 111320 * Math.cos(meanLatitude);
+        const scaleY = 110540;
+        const segmentX = (endLng - startLng) * scaleX;
+        const segmentY = (endLat - startLat) * scaleY;
+        const pointX = (location.lng - startLng) * scaleX;
+        const pointY = (location.lat - startLat) * scaleY;
+        const segmentLength = distanceBetweenKm(startLat, startLng, endLat, endLng) * 1000;
+        const squaredLength = segmentX * segmentX + segmentY * segmentY;
+        const fraction = squaredLength
+            ? Math.max(0, Math.min(1, (pointX * segmentX + pointY * segmentY) / squaredLength))
+            : 0;
+        const distance = Math.hypot(pointX - segmentX * fraction, pointY - segmentY * fraction);
+        if (distance < nearestDistance) {
+            nearestDistance = distance;
+            nearestProgress = geometryLength + segmentLength * fraction;
+        }
+        geometryLength += segmentLength;
+    }
+    const routeLength = Number(route.distanceMeters) || geometryLength;
+    return {
+        progressMeters: geometryLength ? Math.min(routeLength, nearestProgress / geometryLength * routeLength) : 0,
+        distanceFromRouteMeters: nearestDistance
+    };
+}
+
+function createNavigationMarker() {
+    if (!AppState.map || AppState.navigationMarker) return;
+    AppState.navigationMarker = L.marker([0, 0], {
+        icon: L.divIcon({
+            className: 'navigation-position-marker',
+            html: '<span class="live-navigation-arrow"><i class="fa-solid fa-location-arrow"></i></span>',
+            iconSize: [42, 42],
+            iconAnchor: [21, 21]
+        }),
+        zIndexOffset: 1200,
+        interactive: false
+    }).addTo(AppState.map);
+}
+
+function updateNavigationGuidance(location) {
+    const guidance = document.getElementById('navigation-guidance');
+    const route = AppState.selectedRoute;
+    const destination = AppState.selectedDestination;
+    if (!guidance || !AppState.isNavigating || !route || !destination || !location) return;
+    guidance.classList.remove('hidden');
+
+    const position = {
+        lat: Number(location.latitude ?? location.lat),
+        lng: Number(location.longitude ?? location.lng)
+    };
+    const metrics = getRouteProgress(route, position);
+    const totalMeters = Number(route.distanceMeters) || route.distanceKm * 1000;
+    const remainingMeters = Math.max(0, totalMeters - metrics.progressMeters);
+    const remainingSeconds = route.durationSeconds * (totalMeters ? remainingMeters / totalMeters : 0);
+    const nextStepIndex = route.real
+        ? (route.steps || []).findIndex(step =>
+            !['depart', 'arrive', 'continue'].includes(step.maneuverType) &&
+            step.startDistanceMeters > metrics.progressMeters + 15
+        )
+        : -1;
+    const instruction = document.getElementById('navigation-instruction');
+    const roadName = document.getElementById('navigation-road-name');
+    const turnDistance = document.getElementById('navigation-turn-distance');
+    const turnIcon = document.getElementById('navigation-turn-icon');
+
+    if (!route.real) {
+        instruction.textContent = navigationText('unavailable');
+        roadName.textContent = '';
+        turnDistance.textContent = '';
+        turnIcon.className = 'fa-solid fa-triangle-exclamation';
+    } else if (remainingMeters <= 60) {
+        instruction.textContent = navigationText('arrived');
+        roadName.textContent = destination.name;
+        turnDistance.textContent = '';
+        turnIcon.className = 'fa-solid fa-flag-checkered';
+        document.getElementById('navigation-route-status').textContent = navigationText('approaching');
+        if (!AppState.navigationArrivalAnnounced) {
+            speakNavigationText(navigationText('arrived'));
+            AppState.navigationArrivalAnnounced = true;
+        }
+    } else if (nextStepIndex >= 0) {
+        const step = route.steps[nextStepIndex];
+        const distanceToStep = Math.max(0, step.startDistanceMeters - metrics.progressMeters);
+        instruction.textContent = getNavigationInstruction(step);
+        roadName.textContent = step.name ? (currentLanguage === 'id' ? `Ke ${step.name}` : `onto ${step.name}`) : '';
+        turnDistance.textContent = formatNavigationDistance(distanceToStep);
+        turnIcon.className = `fa-solid ${step.modifier?.includes('left') ? 'fa-arrow-left' : step.modifier?.includes('right') ? 'fa-arrow-right' : 'fa-arrow-up'}`;
+        if (distanceToStep <= 300 && AppState.navigationLastSpokenStep !== nextStepIndex) {
+            const spokenDistance = formatNavigationDistance(distanceToStep);
+            const spokenInstruction = navigationText('inMeters', {
+                distance: spokenDistance,
+                instruction: getNavigationInstruction(step)
+            });
+            speakNavigationText(spokenInstruction);
+            AppState.navigationLastSpokenStep = nextStepIndex;
+        }
+        document.getElementById('navigation-route-status').textContent = AppState.navigationStatus || navigationText('gpsNavigation');
+    } else {
+        instruction.textContent = navigationText('continue');
+        roadName.textContent = destination.name;
+        turnDistance.textContent = '';
+        turnIcon.className = 'fa-solid fa-arrow-up';
+        document.getElementById('navigation-route-status').textContent = AppState.navigationStatus || navigationText('gpsNavigation');
+    }
+
+    document.getElementById('navigation-remaining-time').textContent = formatNavigationTime(remainingSeconds);
+    document.getElementById('navigation-remaining-distance').textContent = formatNavigationDistance(remainingMeters);
+    document.getElementById('navigation-guidance-label').textContent = navigationText('nextTurn');
+    document.getElementById('navigation-remaining-label').textContent = navigationText('remaining');
+    document.getElementById('navigation-distance-label').textContent = navigationText('distance');
+    document.getElementById('navigation-recenter-label').textContent = navigationText('recenter');
+    document.getElementById('navigation-arrived-label').textContent = navigationText('arrivedButton');
+    document.getElementById('navigation-end-label').textContent = navigationText('end');
+    AppState.navigationProgress = metrics;
+    return metrics;
+}
+
+function speakNavigationText(message) {
+    if (!AppState.navigationVoiceEnabled || !('speechSynthesis' in window) || !message) return;
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.lang = currentLanguage === 'id' ? 'id-ID' : 'en-US';
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+}
+
+function toggleNavigationVoice() {
+    AppState.navigationVoiceEnabled = !AppState.navigationVoiceEnabled;
+    const icon = document.getElementById('navigation-voice-icon');
+    const button = icon?.closest('button');
+    if (icon) icon.className = `fa-solid ${AppState.navigationVoiceEnabled ? 'fa-volume-high' : 'fa-volume-xmark'}`;
+    if (button) button.setAttribute('aria-pressed', String(AppState.navigationVoiceEnabled));
+    if (!AppState.navigationVoiceEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+}
+
+function updateActiveNavigation(coords) {
+    if (!AppState.isNavigating || !AppState.selectedRoute || !AppState.selectedDestination) return;
+    const location = {
+        lat: Number(coords.latitude ?? coords.lat),
+        lng: Number(coords.longitude ?? coords.lng)
+    };
+    if (!Number.isFinite(location.lat) || !Number.isFinite(location.lng)) return;
+    createNavigationMarker();
+    AppState.navigationMarker?.setLatLng([location.lat, location.lng]);
+    const markerElement = AppState.navigationMarker?.getElement();
+    if (markerElement && Number.isFinite(coords.heading)) {
+        markerElement.style.setProperty('--navigation-heading', `${coords.heading}deg`);
+    }
+    if (AppState.map) {
+        if (AppState.map.getZoom() < 16) AppState.map.setZoom(16);
+        const center = AppState.map.getCenter();
+        if (distanceBetweenKm(center.lat, center.lng, location.lat, location.lng) > 0.02) {
+            AppState.map.panTo([location.lat, location.lng], { animate: true, duration: 0.35 });
+        }
+    }
+    const metrics = updateNavigationGuidance({ ...coords, ...location });
+    const accuracy = Number(coords.accuracy);
+    if (AppState.selectedRoute.real && metrics && (!Number.isFinite(accuracy) || accuracy <= 100) &&
+        metrics.distanceFromRouteMeters > Math.max(100, (accuracy || 0) * 1.5)) {
+        recalculateActiveNavigation(coords);
+    }
+}
+
+async function recalculateActiveNavigation(coords) {
+    const now = Date.now();
+    if (!AppState.isNavigating || now - AppState.navigationLastRerouteAt < 20000) return;
+    AppState.navigationLastRerouteAt = now;
+    AppState.navigationStatus = navigationText('rerouting');
+    document.getElementById('navigation-route-status').textContent = AppState.navigationStatus;
+    AppState.navigationController?.abort();
+    const controller = new AbortController();
+    AppState.navigationController = controller;
+    const requestId = ++AppState.navigationRequestId;
+    const originCity = getCityForCoordinates(coords.latitude, coords.longitude);
+    const origin = {
+        lat: Number(coords.latitude),
+        lng: Number(coords.longitude),
+        label: currentLanguage === 'id' ? 'Lokasi saat ini' : 'Current location',
+        timeZone: originCity?.timeZone || 'Asia/Jakarta',
+        zoneLabel: originCity?.zoneLabel || 'WIB'
+    };
+
+    try {
+        const routes = await fetchRealRoutes(AppState.selectedDestination, origin, controller.signal);
+        if (requestId !== AppState.navigationRequestId || !AppState.isNavigating) return;
+        const route = routes.reduce((fastest, item) =>
+            item.durationSeconds < fastest.durationSeconds ? item : fastest, routes[0]);
+        AppState.routeOptions = routes;
+        AppState.selectedRoute = route;
+        AppState.routeOrigin = origin;
+        AppState.navigationStatus = navigationText('routeUpdated');
+        AppState.navigationLastSpokenStep = null;
+        AppState.navigationProgress = null;
+        const previousRoute = AppState.routeLayer;
+        if (previousRoute && AppState.map) AppState.map.removeLayer(previousRoute);
+        const coordinates = route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
+        AppState.routeLayer = L.polyline(coordinates, { color: '#c83f3b', weight: 6, opacity: 0.95 }).addTo(AppState.map);
+        updateNavigationGuidance(coords);
+        const journey = AppState.journeyHistory.find(item => item.id === AppState.activeJourneyId);
+        if (journey) {
+            journey.distance = route.distance;
+            journey.time = route.time;
+            saveUserData();
+        }
+        AppState.routeWeatherComparison = { status: 'loading', routes };
+        void compareRouteWeather(routes, AppState.selectedDestination, origin).catch(error =>
+            console.error('Weather check after route recalculation failed:', error)
+        );
+    } catch (error) {
+        if (error.name === 'AbortError' || requestId !== AppState.navigationRequestId) return;
+        console.error('Navigation route recalculation failed:', error);
+        AppState.navigationStatus = navigationText('rerouteFailed');
+        document.getElementById('navigation-route-status').textContent = AppState.navigationStatus;
+    } finally {
+        if (requestId === AppState.navigationRequestId) AppState.navigationController = null;
     }
 }
 
@@ -1024,6 +1615,12 @@ function loadCities() {
         citySelect.replaceChildren(new Option('Choose a city', ''));
         cities.forEach(city => citySelect.add(new Option(city.name, String(city.id))));
     }
+    const offlineCitySelect = document.getElementById('offline-map-city');
+    if (offlineCitySelect) {
+        offlineCitySelect.replaceChildren(new Option('Select a city to save', ''));
+        cities.forEach(city => offlineCitySelect.add(new Option(`${city.name} · ${city.zoneLabel}`, String(city.id))));
+        if (AppState.selectedCity) offlineCitySelect.value = String(AppState.selectedCity.id);
+    }
     if (!AppState.cityClockTimer) {
         AppState.cityClockTimer = setInterval(() => cities.forEach(updateCityClock), 60000);
     }
@@ -1069,6 +1666,8 @@ function selectCity(city) {
     document.getElementById('visit-date').value = getDateKeyInTimeZone(new Date(), city.timeZone);
     document.getElementById('visit-start').value = '';
     document.getElementById('visit-end').value = '';
+    const offlineCitySelect = document.getElementById('offline-map-city');
+    if (offlineCitySelect) offlineCitySelect.value = String(city.id);
     initializeCityMap(city);
     loadPlaces(city.name);
     showScreen('place-screen');
@@ -1090,14 +1689,20 @@ function loadPlaces(cityName) {
         zoneLabel: city?.zoneLabel || 'WIB',
         distance: Number(place.distance) || 0
     }));
-    const cachedPlaces = city && AppState.cityPlacesCache[city.id];
+    const savedPack = city && AppState.offlineMaps.find(pack => pack.cityId === city.id);
+    const offlinePlaces = !navigator.onLine
+        ? savedPack?.places || (city && AppState.cityPlacesCache[city.id]) || null
+        : null;
+    const cachedPlaces = offlinePlaces || (city && AppState.cityPlacesCache[city.id]);
     AppState.places = cachedPlaces || curatedPlaces;
-    document.getElementById('category-source').textContent = cachedPlaces ? 'OpenStreetMap data' : 'Curated examples · loading nearby places';
+    document.getElementById('category-source').textContent = offlinePlaces
+        ? savedPack ? 'Saved offline city pack' : 'Previously loaded city data · offline'
+        : cachedPlaces ? 'OpenStreetMap data' : !navigator.onLine ? 'Offline · curated examples only' : 'Curated examples · loading nearby places';
     document.getElementById('city-map-caption').textContent = `${AppState.places.length} places · ${cityName}`;
     renderPlaces();
     renderCityPlaceMarkers(AppState.places);
 
-    if (!city || cachedPlaces) return;
+    if (!city || cachedPlaces || !navigator.onLine) return;
     const requestId = AppState.placeQueryId;
     fetchOpenStreetMapPlaces(cityDiscoveryTags, city, 15000, 100).then(places => {
         if (requestId !== AppState.placeQueryId || AppState.activePlaceCategory || AppState.selectedCity?.id !== city.id) return;
@@ -1107,6 +1712,7 @@ function loadPlaces(cityName) {
         }
         AppState.cityPlacesCache[city.id] = places;
         AppState.places = places;
+        refreshOfflineMapPack(city, places);
         document.getElementById('category-source').textContent = `OpenStreetMap · ${places.length} results`;
         document.getElementById('city-map-caption').textContent = `Nearby places within 15 km · ${cityName}`;
         renderPlaces();
@@ -1118,6 +1724,202 @@ function loadPlaces(cityName) {
     });
 }
 
+function getOfflineMapPack(cityId) {
+    return AppState.offlineMaps.find(pack => pack.cityId === Number(cityId));
+}
+
+function downloadOfflineMapPack() {
+    if (!requirePremiumForFeature('offline', 'Premium saves selected city essentials for offline reference.')) return;
+    const city = cities.find(item => item.id === Number(document.getElementById('offline-map-city').value));
+    if (!city) {
+        showInlineStatus('Choose a city before saving an offline pack.');
+        return;
+    }
+
+    const curatedPlaces = (cityPlaces[city.name] || []).map(place => ({
+        ...place,
+        openingHours: place.hours,
+        dataSource: 'Curated example',
+        cityName: city.name,
+        timeZone: city.timeZone,
+        zoneLabel: city.zoneLabel
+    }));
+    const places = AppState.cityPlacesCache[city.id] ||
+        (AppState.selectedCity?.id === city.id && !AppState.activePlaceCategory ? AppState.places : null) ||
+        curatedPlaces;
+    const savedPlaces = AppState.savedPlaces.filter(place =>
+        place.cityName === city.name ||
+        (Number.isFinite(Number(place.lat)) && distanceBetweenKm(city.lat, city.lng, Number(place.lat), Number(place.lng)) <= 15)
+    );
+    const journeys = AppState.journeyHistory
+        .filter(journey => journey.cityName === city.name)
+        .slice(0, 25)
+        .map(({ id, from, to, createdAt, timeZone, distance, time, status }) => ({
+            id, from, to, createdAt, timeZone, distance, time, status
+        }));
+    const pack = {
+        cityId: city.id,
+        cityName: city.name,
+        lat: city.lat,
+        lng: city.lng,
+        timeZone: city.timeZone,
+        zoneLabel: city.zoneLabel,
+        savedAt: new Date().toISOString(),
+        places: places.slice(0, 100),
+        savedPlaces: savedPlaces.slice(0, 100),
+        journeys
+    };
+    const existingIndex = AppState.offlineMaps.findIndex(item => item.cityId === city.id);
+    const previousPack = existingIndex >= 0 ? AppState.offlineMaps[existingIndex] : null;
+    if (existingIndex >= 0) AppState.offlineMaps[existingIndex] = pack;
+    else AppState.offlineMaps.unshift(pack);
+    try {
+        saveUserData();
+    } catch (error) {
+        if (previousPack) AppState.offlineMaps[existingIndex] = previousPack;
+        else AppState.offlineMaps = AppState.offlineMaps.filter(item => item.cityId !== city.id);
+        console.error('Could not save this offline city pack:', error);
+        showInlineStatus('The offline pack could not be saved. Check this browser’s available storage.');
+        return;
+    }
+    renderOfflineMapPacks();
+    showInlineStatus(`${city.name} offline pack saved on this device.`);
+}
+
+function refreshOfflineMapPack(city, places) {
+    const pack = getOfflineMapPack(city.id);
+    if (!pack || !navigator.onLine || !places.length) return;
+    const previous = {
+        places: pack.places,
+        savedPlaces: pack.savedPlaces,
+        journeys: pack.journeys,
+        savedAt: pack.savedAt
+    };
+    pack.places = places.slice(0, 100);
+    pack.savedPlaces = AppState.savedPlaces.filter(place =>
+        place.cityName === city.name ||
+        (Number.isFinite(Number(place.lat)) && distanceBetweenKm(city.lat, city.lng, Number(place.lat), Number(place.lng)) <= 15)
+    ).slice(0, 100);
+    pack.journeys = AppState.journeyHistory.filter(journey => journey.cityName === city.name).slice(0, 25);
+    pack.savedAt = new Date().toISOString();
+    try {
+        saveUserData();
+    } catch (error) {
+        pack.places = previous.places;
+        pack.savedPlaces = previous.savedPlaces;
+        pack.journeys = previous.journeys;
+        pack.savedAt = previous.savedAt;
+        console.error('Could not refresh the offline city pack:', error);
+        showInlineStatus('The saved city pack could not be refreshed.');
+        return;
+    }
+    renderOfflineMapPacks();
+}
+
+function renderOfflineMapPacks() {
+    const container = document.getElementById('offline-map-packs');
+    if (!container) return;
+    container.replaceChildren();
+    if (!AppState.offlineMaps.length) {
+        container.innerHTML = '<div class="empty-state"><i class="fa-solid fa-map"></i><p>No offline city packs saved.</p><p class="text-muted">Choose a city above and save its place data and trip notes.</p></div>';
+        return;
+    }
+    AppState.offlineMaps.forEach(pack => {
+        const card = document.createElement('article');
+        card.className = 'offline-pack-card';
+        card.innerHTML = `
+          <div class="offline-pack-icon"><i class="fa-solid fa-map-location-dot"></i></div>
+          <div class="offline-pack-copy"><h3>${escapeHtml(pack.cityName)} <span>${escapeHtml(pack.zoneLabel || '')}</span></h3>
+            <p>${pack.places.length} places · ${pack.savedPlaces.length} saved spots · ${pack.journeys.length} trip notes</p>
+            <small>Saved ${escapeHtml(formatTimestampInTimeZone(pack.savedAt, pack.timeZone || 'Asia/Jakarta'))}</small>
+          </div>
+          <div class="offline-pack-actions">
+            <button type="button" class="btn btn-outline btn-small" data-action="open"><i class="fa-solid fa-eye"></i> View offline</button>
+            <button type="button" class="btn btn-outline btn-small" data-action="remove" aria-label="Remove ${escapeHtml(pack.cityName)} offline pack"><i class="fa-solid fa-trash"></i></button>
+          </div>
+        `;
+        card.querySelector('[data-action="open"]').addEventListener('click', () => openOfflineMapPack(pack.cityId));
+        card.querySelector('[data-action="remove"]').addEventListener('click', () => removeOfflineMapPack(pack.cityId));
+        container.appendChild(card);
+    });
+}
+
+function renderOfflineMapSketch(pack) {
+    const points = pack.places.filter(place =>
+        Number.isFinite(Number(place.lat)) && Number.isFinite(Number(place.lng))
+    ).slice(0, 60);
+    if (!points.length) return '<div class="offline-map-empty">No saved map coordinates for this city pack.</div>';
+    const latitudes = points.map(place => Number(place.lat));
+    const longitudes = points.map(place => Number(place.lng));
+    const minLat = Math.min(...latitudes);
+    const maxLat = Math.max(...latitudes);
+    const minLng = Math.min(...longitudes);
+    const maxLng = Math.max(...longitudes);
+    const latSpan = Math.max(maxLat - minLat, 0.01);
+    const lngSpan = Math.max(maxLng - minLng, 0.01);
+    const markers = points.map(place => {
+        const x = 20 + (Number(place.lng) - minLng) / lngSpan * 320;
+        const y = 20 + (maxLat - Number(place.lat)) / latSpan * 150;
+        return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5"><title>${escapeHtml(place.name)}</title></circle>`;
+    }).join('');
+    return `<svg class="offline-map-sketch" viewBox="0 0 360 190" role="img" aria-label="Offline place map overview for ${escapeHtml(pack.cityName)}">
+      <path d="M0 48H360M0 95H360M0 142H360M90 0V190M180 0V190M270 0V190" class="offline-map-grid"/>
+      <circle cx="180" cy="95" r="10" class="offline-map-center"/><path d="M180 78V112M163 95H197" class="offline-map-center-cross"/>
+      <g class="offline-map-markers">${markers}</g>
+    </svg>`;
+}
+
+function openOfflineMapPack(cityId) {
+    if (!requirePremiumForFeature('offline', 'Offline city packs are a Premium feature.')) return;
+    const pack = getOfflineMapPack(cityId);
+    const detail = document.getElementById('offline-map-detail');
+    if (!pack || !detail) return;
+    const placeRows = pack.places.slice(0, 15).map(place => `
+        <li><strong>${escapeHtml(place.name)}</strong><span>${escapeHtml(place.categoryLabel || place.category || 'Place')} · ${escapeHtml(place.address || 'Address unavailable')}</span></li>
+    `).join('');
+    const journeyRows = pack.journeys.map(journey => `
+        <li>${escapeHtml(journey.from)} → ${escapeHtml(journey.to)}<span>${escapeHtml(formatJourneyTimestamp(journey, journey.timeZone || pack.timeZone))}</span></li>
+    `).join('') || '<li>No saved journey notes for this city.</li>';
+    detail.innerHTML = `
+      <div class="offline-detail-heading"><div><span class="eyebrow">AVAILABLE OFFLINE</span><h3>${escapeHtml(pack.cityName)} · ${escapeHtml(pack.zoneLabel || '')}</h3></div><button type="button" class="btn btn-outline btn-small" onclick="document.getElementById('offline-map-detail').classList.add('hidden')">Close</button></div>
+      ${renderOfflineMapSketch(pack)}
+      <p class="offline-map-caption"><i class="fa-solid fa-circle-info"></i> Schematic place overview from saved coordinates. It does not show roads, live traffic, or turn-by-turn directions.</p>
+      <div class="offline-map-columns"><section><h4>Saved places & city guide</h4><ul>${placeRows || '<li>No place data saved.</li>'}</ul></section><section><h4>Saved places</h4><ul>${pack.savedPlaces.map(place => `<li>${escapeHtml(place.name)}<span>${escapeHtml(place.address || 'Address unavailable')}</span></li>`).join('') || '<li>No personal saved spots in this pack.</li>'}</ul><h4>Trip notes</h4><ul>${journeyRows}</ul></section></div>
+      <p class="offline-map-caption">Map tile downloads and live routing are not enabled in this prototype.</p>
+    `;
+    detail.classList.remove('hidden');
+    detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function removeOfflineMapPack(cityId) {
+    AppState.offlineMaps = AppState.offlineMaps.filter(pack => pack.cityId !== Number(cityId));
+    saveUserData();
+    document.getElementById('offline-map-detail')?.classList.add('hidden');
+    renderOfflineMapPacks();
+    showInlineStatus('Offline city pack removed from this device.');
+}
+
+function syncDiscoveryPreferencesForm() {
+    const preferences = AppState.currentUser?.discoveryPreferences || [];
+    document.querySelectorAll('input[name="discovery-preference"]').forEach(input => {
+        input.checked = preferences.includes(input.value);
+    });
+}
+
+function saveDiscoveryPreferences(event) {
+    event.preventDefault();
+    if (!requirePremiumForFeature('personalization', 'Save favorite discovery categories with Premium.')) return;
+    const preferences = [...document.querySelectorAll('input[name="discovery-preference"]:checked')]
+        .map(input => input.value);
+    AppState.currentUser.discoveryPreferences = preferences;
+    saveUserData();
+    renderCategoryBrowser(document.getElementById('category-search')?.value || '');
+    syncDiscoveryPreferencesForm();
+    document.getElementById('preferences-status').textContent = preferences.length
+        ? 'Saved. These city categories will appear first.'
+        : 'Saved. Choose categories any time to personalize discovery.';
+}
+
 function renderCategoryBrowser(query = '') {
     const groups = document.getElementById('category-groups');
     if (!groups) return;
@@ -1126,8 +1928,16 @@ function renderCategoryBrowser(query = '') {
         category.label.toLowerCase().includes(normalizedQuery) ||
         category.group.toLowerCase().includes(normalizedQuery)
     );
-    const groupNames = [...new Set(filtered.map(category => category.group))];
+    const preferences = AppState.currentUser?.discoveryPreferences || [];
+    const groupNames = [...new Set(filtered.map(category => category.group))]
+        .sort((a, b) => Number(preferences.includes(b)) - Number(preferences.includes(a)) || a.localeCompare(b));
     groups.replaceChildren();
+    const discoveryNote = document.getElementById('discovery-premium-note');
+    if (discoveryNote) {
+        discoveryNote.textContent = hasPremiumAccess()
+            ? 'Premium discovery includes 64+ categories and up to 50 nearby results per search.'
+            : `Free includes core categories and up to ${FREE_PLACE_RESULTS_LIMIT} results. Premium unlocks every category and more recommendations.`;
+    }
 
     const allButton = document.createElement('button');
     allButton.type = 'button';
@@ -1141,16 +1951,21 @@ function renderCategoryBrowser(query = '') {
         group.className = 'category-group';
         group.open = normalizedQuery.length > 0;
         const summary = document.createElement('summary');
-        summary.textContent = groupName;
+        const groupCategories = filtered.filter(category => category.group === groupName);
+        const groupLocked = !hasPremiumAccess() && groupCategories.every(category => !FREE_PLACE_CATEGORY_IDS.has(category.id));
+        summary.textContent = `${groupName}${groupLocked ? ' · Premium' : ''}`;
         group.appendChild(summary);
         const chips = document.createElement('div');
         chips.className = 'category-chips';
         filtered.filter(category => category.group === groupName).forEach(category => {
+            const locked = !hasPremiumAccess() && !FREE_PLACE_CATEGORY_IDS.has(category.id);
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = `category-chip${AppState.activePlaceCategory === category.id ? ' selected' : ''}`;
-            button.innerHTML = `<i class="fas ${category.icon}"></i><span>${escapeHtml(category.label)}</span>`;
-            button.onclick = () => selectPlaceCategory(category.id);
+            button.className = `category-chip${AppState.activePlaceCategory === category.id ? ' selected' : ''}${locked ? ' category-chip-locked' : ''}`;
+            button.innerHTML = `<i class="fas ${category.icon}"></i><span>${escapeHtml(category.label)}</span>${locked ? '<i class="fas fa-lock category-lock" aria-label="Premium"></i>' : ''}`;
+            button.onclick = () => locked
+                ? requirePremiumForFeature('discovery', 'Premium unlocks this category and the full city recommendation set.')
+                : selectPlaceCategory(category.id);
             chips.appendChild(button);
         });
         group.appendChild(chips);
@@ -1166,6 +1981,10 @@ function renderCategoryBrowser(query = '') {
 }
 
 async function selectPlaceCategory(categoryId) {
+    if (!hasPremiumAccess() && !FREE_PLACE_CATEGORY_IDS.has(categoryId)) {
+        requirePremiumForFeature('discovery', 'Premium unlocks all 64+ city discovery categories.');
+        return;
+    }
     AppState.activePlaceCategory = categoryId === 'all' ? null : categoryId;
     AppState.placeQueryId = (AppState.placeQueryId || 0) + 1;
     const requestId = AppState.placeQueryId;
@@ -1179,6 +1998,19 @@ async function selectPlaceCategory(categoryId) {
     const category = placeCategories.find(item => item.id === AppState.activePlaceCategory);
     if (!category || !AppState.selectedCity) return;
 
+    const offlinePack = getOfflineMapPack(AppState.selectedCity.id);
+    const offlinePlaces = offlinePack?.places || AppState.cityPlacesCache[AppState.selectedCity.id] || [];
+    if (!navigator.onLine && offlinePlaces.length) {
+        AppState.places = offlinePlaces.filter(place =>
+            place.category === category.id || place.categoryLabel === category.label
+        );
+        document.getElementById('category-source').textContent = `${offlinePack ? 'Offline pack' : 'Cached results'} · ${AppState.places.length} matches`;
+        document.getElementById('city-map-caption').textContent = `${AppState.places.length} saved offline results · ${AppState.selectedCity.name}`;
+        renderPlaces();
+        renderCityPlaceMarkers(AppState.places);
+        return;
+    }
+
     const placeList = document.getElementById('place-list');
     placeList.innerHTML = '<div class="empty-state"><i class="fas fa-spinner fa-spin"></i><p>Searching OpenStreetMap…</p></div>';
     document.getElementById('category-source').textContent = 'Searching OpenStreetMap…';
@@ -1186,7 +2018,7 @@ async function selectPlaceCategory(categoryId) {
     AppState.placeSearchError = '';
 
     try {
-        const places = await fetchOpenStreetMapPlaces(category.tags, AppState.selectedCity, 15000, 40);
+        const places = await fetchOpenStreetMapPlaces(category.tags, AppState.selectedCity, 15000, 50);
         if (requestId !== AppState.placeQueryId) return;
         AppState.places = places;
         AppState.placeSearchError = '';
@@ -1256,6 +2088,8 @@ async function fetchOpenStreetMapPlaces(tagPairs, center, radius, limit = 40) {
             ].filter(Boolean).join(', ');
             places.push({
                 id: `photon-${id}`,
+                osmType: ({ N: 'node', W: 'way', R: 'relation' }[String(properties.osm_type).toUpperCase()] || String(properties.osm_type).toLowerCase()),
+                osmId: Number(properties.osm_id),
                 name: properties.name || properties.street || category?.label || properties.osm_value,
                 category: category?.id || properties.osm_value,
                 categoryLabel: category?.label || properties.osm_value.replace(/_/g, ' '),
@@ -1308,7 +2142,9 @@ function renderPlaces() {
         return;
     }
 
-    filteredPlaces.forEach(place => {
+    const resultLimit = hasPremiumAccess() ? 50 : FREE_PLACE_RESULTS_LIMIT;
+    const displayedPlaces = filteredPlaces.slice(0, resultLimit);
+    displayedPlaces.forEach(place => {
         const schedule = place.openingHours || place.hours;
         const startTime = document.getElementById('visit-start')?.value || '';
         const endTime = document.getElementById('visit-end')?.value || '';
@@ -1338,6 +2174,19 @@ function renderPlaces() {
         placeCard.onclick = () => selectPlace(place);
         placeList.appendChild(placeCard);
     });
+    if (filteredPlaces.length > displayedPlaces.length) {
+        const more = document.createElement('div');
+        more.className = 'discovery-more';
+        const note = document.createElement('p');
+        note.textContent = `Showing ${displayedPlaces.length} of ${filteredPlaces.length} nearby places.`;
+        const upgrade = document.createElement('button');
+        upgrade.type = 'button';
+        upgrade.className = 'btn btn-outline btn-small';
+        upgrade.textContent = 'Unlock more with Premium';
+        upgrade.onclick = () => requirePremiumForFeature('discovery', 'Premium shows up to 50 nearby recommendations in each city.');
+        more.append(note, upgrade);
+        placeList.appendChild(more);
+    }
 }
 
 function filterPlaces(render = true) {
@@ -1478,7 +2327,8 @@ function resetPlaceFilters() {
 function renderCityPlaceMarkers(places) {
     if (!AppState.cityPlaceMarkers) return;
     AppState.cityPlaceMarkers.clearLayers();
-    places.forEach(place => {
+    const visiblePlaces = places.slice(0, hasPremiumAccess() ? 50 : FREE_PLACE_RESULTS_LIMIT);
+    visiblePlaces.forEach(place => {
         if (!Number.isFinite(Number(place.lat)) || !Number.isFinite(Number(place.lng))) return;
         const marker = L.circleMarker([Number(place.lat), Number(place.lng)], {
             radius: 8,
@@ -1661,8 +2511,14 @@ async function showRouteModal(destination) {
     };
     AppState.selectedDestination = destination;
     AppState.selectedRoute = null;
+    AppState.routeOptions = [];
+    AppState.routeWeatherComparison = null;
+    AppState.routeRequestId += 1;
+    const requestId = AppState.routeRequestId;
+    renderRouteMapPreview([], null);
     AppState.routeWeather = null;
     AppState.routeWeatherRequestId = (AppState.routeWeatherRequestId || 0) + 1;
+    AppState.routeComparisonRequestId = (AppState.routeComparisonRequestId || 0) + 1;
     AppState.isNavigating = false;
     AppState.routeTimeZone = destination.timeZone || AppState.selectedCity?.timeZone || getTimeZoneForCoordinates(destination.lat, destination.lng);
     document.getElementById('start-route-button').disabled = true;
@@ -1672,75 +2528,100 @@ async function showRouteModal(destination) {
 
     const origin = getRouteOrigin();
     if (!origin || !Number.isFinite(Number(destination.lat)) || !Number.isFinite(Number(destination.lng))) {
-        routeOptions.innerHTML = '<div class="empty-state"><i class="fas fa-location-crosshairs"></i><p>Allow location access or select a city before planning a route.</p></div>';
-        document.getElementById('route-weather-info').innerHTML = '<i class="fas fa-circle-info"></i><span>Set a starting location to check route weather.</span>';
+        routeOptions.innerHTML = `<div class="empty-state"><i class="fas fa-location-crosshairs"></i><p>${escapeHtml(routeText('routeNeedLocation'))}</p></div>`;
+        document.getElementById('route-weather-info').textContent = routeText('routeNeedWeather');
         return;
     }
     AppState.routeOrigin = origin;
 
-    routeOptions.innerHTML = '<p class="loading-note"><i class="fas fa-spinner fa-spin"></i> Requesting a road route…</p>';
-    document.getElementById('route-weather-info').innerHTML = '<i class="fas fa-cloud-sun"></i><span>Checking forecast along the route…</span>';
+    routeOptions.innerHTML = `<p class="loading-note"><i class="fas fa-spinner fa-spin"></i> ${escapeHtml(routeText('routeLoading'))}</p>`;
+    document.getElementById('route-weather-info').textContent = routeText('routeWeatherLoading');
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
     try {
         if (!AppState.useRealAPIs) throw new Error('Live routing is disabled.');
-        const routes = await fetchRealRoutes(destination, origin);
+        const routes = await fetchRealRoutes(destination, origin, controller.signal);
+        if (requestId !== AppState.routeRequestId) return;
         displayRouteOptions(routes, destination, origin);
     } catch (error) {
+        if (requestId !== AppState.routeRequestId) return;
         console.error('Route request failed; showing a clearly labeled estimate:', error);
         displayRouteOptions(generateRouteOptions(destination, origin), destination, origin);
+    } finally {
+        clearTimeout(timeoutId);
     }
 }
 
-async function fetchRealRoutes(destination, origin) {
-    const url = `${API_CONFIG.osrm.baseUrl}/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?overview=full&geometries=geojson`;
-    const response = await fetch(url);
+async function fetchRealRoutes(destination, origin, signal) {
+    const url = `${API_CONFIG.osrm.baseUrl}/driving/${origin.lng},${origin.lat};${destination.lng},${destination.lat}?alternatives=true&steps=true&overview=full&geometries=geojson`;
+    const response = await fetch(url, { signal });
     if (!response.ok) throw new Error(`Routing service returned ${response.status}`);
     const data = await response.json();
     if (data.code !== 'Ok' || !data.routes || data.routes.length === 0) throw new Error('No road route was found.');
-    const route = data.routes[0];
-
-    return [{
-        name: t('fastestRoute'),
-        distance: `${(route.distance / 1000).toFixed(1)} km`,
-        distanceKm: route.distance / 1000,
-        time: `${Math.max(1, Math.round(route.duration / 60))} min`,
-        durationMinutes: Math.max(1, route.duration / 60),
-        durationSeconds: route.duration,
-        geometry: route.geometry,
-        real: true
-    }];
+    const seen = new Set();
+    return data.routes.slice(0, 3).filter(route => {
+        const key = (route.geometry?.coordinates || []).filter((_, index) => index % 20 === 0)
+            .map(([lng, lat]) => `${lng.toFixed(4)},${lat.toFixed(4)}`).join(';');
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    }).map((route, index) => {
+        let stepDistanceMeters = 0;
+        const steps = (route.legs || []).flatMap(leg => leg.steps || []).map(step => {
+            const normalizedStep = {
+                name: step.name || step.ref || '',
+                distanceMeters: Number(step.distance) || 0,
+                startDistanceMeters: stepDistanceMeters,
+                maneuverType: step.maneuver?.type || 'continue',
+                modifier: step.maneuver?.modifier || '',
+                maneuverLocation: step.maneuver?.location || null,
+                exit: step.maneuver?.exit || null
+            };
+            stepDistanceMeters += normalizedStep.distanceMeters;
+            return normalizedStep;
+        });
+        return {
+            id: `osrm-${index}-${Math.round(route.distance)}-${Math.round(route.duration)}`,
+            name: `${routeText('routeOption')} ${index + 1}`,
+            distance: `${(route.distance / 1000).toFixed(1)} km`,
+            distanceKm: route.distance / 1000,
+            distanceMeters: route.distance,
+            time: `${Math.max(1, Math.round(route.duration / 60))} min`,
+            durationMinutes: Math.max(1, route.duration / 60),
+            durationSeconds: route.duration,
+            geometry: route.geometry,
+            steps,
+            real: true,
+            trafficStatus: 'unavailable',
+            tollStatus: 'unknown',
+            roadConditionStatus: 'unavailable',
+            safetyStatus: 'unavailable',
+            weather: { status: 'loading', points: [], rainPoints: [], rainExposureScore: null },
+            osrmWeight: route.weight
+        };
+    });
 }
 
 function displayRouteOptions(routes, destination, origin) {
     const routeOptions = document.getElementById('route-options');
-    routeOptions.replaceChildren();
+    AppState.routeOptions = routes;
     document.getElementById('start-route-button').disabled = routes.length === 0;
     if (routes.length === 0) {
-        routeOptions.innerHTML = '<p class="empty-state">No route options are available for this destination.</p>';
+        routeOptions.innerHTML = `<p class="empty-state">${escapeHtml(routeText('noRoutes'))}</p>`;
         AppState.selectedRoute = null;
         return;
     }
 
-    routes.forEach((route, index) => {
-        const routeOption = document.createElement('button');
-        routeOption.type = 'button';
-        routeOption.className = `route-option${index === 0 ? ' selected' : ''}`;
-        routeOption.innerHTML = `
-            <h4>${escapeHtml(route.name)} <span class="route-data-badge ${route.real ? 'real' : 'estimate'}">(${route.real ? 'Road route' : 'Estimate only'})</span></h4>
-            <div class="meta">
-                <span><i class="fas fa-road"></i> ${escapeHtml(route.distance)}</span>
-                <span><i class="fas fa-clock"></i> ${escapeHtml(route.time)}</span>
-            </div>
-        `;
-        routeOption.onclick = () => selectRoute(routeOption, route);
-        routeOptions.appendChild(routeOption);
-    });
-
-    AppState.selectedRoute = routes[0];
+    AppState.selectedRoute = routes.reduce((fastest, route) =>
+        route.durationSeconds < fastest.durationSeconds ? route : fastest, routes[0]);
     AppState.selectedDestination = destination;
     AppState.routeOrigin = origin;
     AppState.dismissedRainAlertKey = null;
-    updateRouteWeather(routes[0], destination, origin);
+    AppState.routeWeatherComparison = { status: 'loading', routes };
+    renderRouteOptions();
+    renderRouteMapPreview(routes, AppState.selectedRoute);
+    compareRouteWeather(routes, destination, origin);
 }
 
 function generateRouteOptions(destination, origin = getRouteOrigin()) {
@@ -1751,21 +2632,155 @@ function generateRouteOptions(destination, origin = getRouteOrigin()) {
     const speed = speedByVehicle[AppState.activeVehicle?.type] || 28;
     const durationMinutes = Math.max(1, Math.round((estimatedDistance / speed) * 60));
     return [{
-        name: 'Estimated route',
+        id: 'estimated-route',
+        name: routeText('estimatedRoute'),
         distance: `~${estimatedDistance.toFixed(1)} km`,
         distanceKm: estimatedDistance,
+        distanceMeters: estimatedDistance * 1000,
         time: `~${durationMinutes} min`,
         durationMinutes,
+        durationSeconds: durationMinutes * 60,
         geometry: { type: 'LineString', coordinates: [[origin.lng, origin.lat], [destination.lng, destination.lat]] },
-        real: false
+        steps: [],
+        real: false,
+        trafficStatus: 'unavailable',
+        tollStatus: 'unknown',
+        roadConditionStatus: 'unavailable',
+        safetyStatus: 'unavailable',
+        weather: { status: 'loading', points: [], rainPoints: [], rainExposureScore: null }
     }];
 }
 
 function selectRoute(element, route) {
-    document.querySelectorAll('.route-option').forEach(option => option.classList.remove('selected'));
+    document.querySelectorAll('.route-option').forEach(option => {
+        option.classList.remove('selected');
+        option.setAttribute('aria-pressed', 'false');
+    });
     element.classList.add('selected');
+    element.setAttribute('aria-pressed', 'true');
     AppState.selectedRoute = route;
-    updateRouteWeather(route, AppState.selectedDestination, AppState.routeOrigin);
+    renderRouteMapPreview(AppState.routeOptions, route);
+    if (route.weather?.status === 'ready' || route.weather?.status === 'unavailable') {
+        AppState.routeWeather = route.weather;
+        updateRouteWeatherNote();
+        showRainAlertIfNeeded();
+    } else if (AppState.routeWeatherComparison?.status !== 'loading') {
+        updateRouteWeather(route, AppState.selectedDestination, AppState.routeOrigin);
+    }
+}
+
+function routeRecommendationBadges(route) {
+    const badges = [];
+    const fastest = AppState.routeOptions.reduce((best, item) =>
+        item.durationSeconds < best.durationSeconds ? item : best, AppState.routeOptions[0]);
+    const shortest = AppState.routeOptions.reduce((best, item) =>
+        item.distanceKm < best.distanceKm ? item : best, AppState.routeOptions[0]);
+    if (route.id === fastest?.id) badges.push(routeText('fastestRoute'));
+    if (route.id === shortest?.id) badges.push(routeText('shortestRoute'));
+    const weatherReady = AppState.routeOptions.filter(item => item.weather?.status === 'ready' &&
+        Number.isFinite(item.weather.rainExposureScore));
+    if (weatherReady.length > 1) {
+        const lowerRain = weatherReady.reduce((best, item) =>
+            item.weather.rainExposureScore < best.weather.rainExposureScore ? item : best, weatherReady[0]);
+        const scores = weatherReady.map(item => item.weather.rainExposureScore);
+        const spread = Math.max(...scores) - Math.min(...scores);
+        if (spread >= 5 && route.id === lowerRain.id) badges.push(routeText('lowerRainRoute'));
+    }
+    if (badges.length === 0 && AppState.routeOptions.length > 1) badges.push(routeText('alternativeRoute'));
+    return badges;
+}
+
+function routeWeatherSummary(route) {
+    if (!route.real) return routeText('estimatedWeatherUnavailable');
+    if (route.weather?.status === 'loading') return routeText('weatherChecking');
+    if (route.weather?.status !== 'ready') return routeText('weatherUnavailable');
+    if (!Number.isFinite(route.weather.rainExposureScore)) return routeText('weatherUnavailable');
+    const probability = Math.round(route.weather.rainExposureScore);
+    const sampledRain = route.weather.rainPoints.length > 0;
+    return sampledRain
+        ? routeText('rainPossible', { probability, count: route.weather.points.length })
+        : routeText('noRainSignal', { probability, count: route.weather.points.length });
+}
+
+function renderRouteOptions() {
+    const container = document.getElementById('route-options');
+    if (!container) return;
+    container.replaceChildren();
+    const fastest = AppState.routeOptions.reduce((best, route) =>
+        route.durationSeconds < best.durationSeconds ? route : best, AppState.routeOptions[0]);
+    const shortest = AppState.routeOptions.reduce((best, route) =>
+        route.distanceKm < best.distanceKm ? route : best, AppState.routeOptions[0]);
+    AppState.routeOptions.forEach((route, index) => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = `route-option${route.id === AppState.selectedRoute?.id ? ' selected' : ''}`;
+        option.setAttribute('aria-pressed', String(route.id === AppState.selectedRoute?.id));
+        const badges = routeRecommendationBadges(route);
+        const arrival = route.real
+            ? `${formatTimeInTimeZone(new Date(Date.now() + route.durationSeconds * 1000), AppState.selectedDestination?.timeZone || 'Asia/Jakarta')} ${AppState.selectedDestination?.zoneLabel || ''}`.trim()
+            : '';
+        const traffic = route.trafficStatus === 'unavailable' ? routeText('trafficUnavailable') : routeText('trafficKnown');
+        const toll = route.tollStatus === 'unknown' ? routeText('tollUnavailable') : route.hasTolls ? routeText('tollYes') : routeText('tollNo');
+        const condition = route.roadConditionStatus === 'unavailable' ? routeText('roadConditionsUnavailable') : routeText('roadConditionsKnown');
+        const safety = routeText('safetyUnavailable');
+        option.innerHTML = `
+            <h4>${escapeHtml(route.name)} <span class="route-data-badge ${route.real ? 'real' : 'estimate'}">(${escapeHtml(route.real ? routeText('roadRoute') : routeText('estimateOnly'))})</span></h4>
+            <div class="route-badges">${badges.map(badge => `<span>${escapeHtml(badge)}</span>`).join('')}</div>
+            <div class="meta">
+                <span><i class="fas fa-road"></i> ${escapeHtml(route.distance)}</span>
+                <span><i class="fas fa-clock"></i> ${escapeHtml(route.time)}</span>
+                ${arrival ? `<span><i class="fas fa-flag-checkered"></i> ${escapeHtml(routeText('eta', { time: arrival }))}</span>` : ''}
+            </div>
+            <p class="route-card-weather">${escapeHtml(routeWeatherSummary(route))}</p>
+            <p class="route-card-limitations">${escapeHtml(traffic)} · ${escapeHtml(toll)} · ${escapeHtml(condition)} · ${escapeHtml(safety)}</p>
+            <p class="route-card-reason">${escapeHtml(routeRecommendationReason(route, fastest, shortest))}</p>
+        `;
+        option.onclick = () => selectRoute(option, route);
+        container.appendChild(option);
+    });
+    document.getElementById('route-weather-info').textContent = selectedRouteWeatherSummary();
+}
+
+function routeRecommendationReason(route, fastest, shortest) {
+    if (!route.real) return routeText('estimateReason');
+    const reasons = [];
+    if (route.id === fastest?.id) reasons.push(routeText('fastestReason'));
+    if (route.id === shortest?.id) reasons.push(routeText('shortestReason'));
+    if (routeRecommendationBadges(route).includes(routeText('lowerRainRoute'))) reasons.push(routeText('lowerRainReason'));
+    return reasons.join(' · ') || (AppState.routeOptions.length > 1 ? routeText('alternativeReason') : routeText('onlyRouteReason'));
+}
+
+function selectedRouteWeatherSummary() {
+    if (AppState.routeWeatherComparison?.status === 'loading') return routeText('comparisonLoading');
+    if (AppState.routeOptions.length < 2) return routeText('oneRouteWeather');
+    const ready = AppState.routeOptions.filter(route => route.weather?.status === 'ready' &&
+        Number.isFinite(route.weather.rainExposureScore));
+    if (ready.length < 2) return routeText('comparisonUnavailable');
+    const best = Math.min(...ready.map(route => route.weather.rainExposureScore));
+    const worst = Math.max(...ready.map(route => route.weather.rainExposureScore));
+    if (worst - best < 5) return routeText('noMeaningfulRainDifference');
+    return routeText('rainComparisonDisclaimer');
+}
+
+function renderRouteMapPreview(routes, selectedRoute) {
+    if (!AppState.map) return;
+    (AppState.routePreviewLayers || []).forEach(layer => AppState.map.removeLayer(layer));
+    AppState.routePreviewLayers = [];
+    routes.forEach(route => {
+        const coordinates = route.geometry?.coordinates?.map(([lng, lat]) => [lat, lng]);
+        if (!coordinates || coordinates.length < 2) return;
+        const selected = route.id === selectedRoute?.id;
+        const layer = L.polyline(coordinates, {
+            color: selected ? '#c62828' : '#68777f',
+            weight: selected ? 6 : 4,
+            opacity: selected ? 0.95 : 0.55,
+            dashArray: route.real ? null : '8, 8'
+        }).addTo(AppState.map);
+        layer.bindPopup(`${escapeHtml(route.name)} · ${escapeHtml(route.distance)} · ${escapeHtml(route.time)}`);
+        AppState.routePreviewLayers.push(layer);
+    });
+    const selectedLayer = AppState.routePreviewLayers[routes.findIndex(route => route.id === selectedRoute?.id)];
+    if (selectedLayer) AppState.map.fitBounds(selectedLayer.getBounds(), { padding: [40, 40], maxZoom: 15 });
 }
 
 function getRouteSamplePoints(route, destination, origin) {
@@ -1838,6 +2853,75 @@ async function fetchWeatherForecastAt(point, etaMinutes, signal) {
     };
 }
 
+async function fetchWeatherForRoute(route, destination, origin, signal) {
+    try {
+        const samplePoints = getRouteSamplePoints(route, destination, origin);
+        const forecasts = await Promise.all(samplePoints.map(point =>
+            fetchWeatherForecastAt(point, point.etaMinutes, signal)
+        ));
+        const rainPoints = forecasts.filter(point =>
+            point.precipitationProbability >= 40 ||
+            point.precipitationMm >= 0.1 ||
+            (point.weatherCode >= 51 && point.weatherCode <= 99)
+        );
+        const knownProbabilities = forecasts
+            .map(point => point.precipitationProbability)
+            .filter(value => Number.isFinite(value));
+        return {
+            status: 'ready',
+            route,
+            destination,
+            points: forecasts,
+            rainPoints,
+            rainExposureScore: knownProbabilities.length
+                ? knownProbabilities.reduce((sum, value) => sum + value, 0) / knownProbabilities.length
+                : null
+        };
+    } catch (error) {
+        console.error(`Weather comparison failed for ${route.name}:`, error);
+        return {
+            status: 'unavailable',
+            route,
+            destination,
+            points: [],
+            rainPoints: [],
+            rainExposureScore: null,
+            error: error.message
+        };
+    }
+}
+
+async function compareRouteWeather(routes, destination, origin) {
+    const requestId = (AppState.routeComparisonRequestId || 0) + 1;
+    AppState.routeComparisonRequestId = requestId;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 25000);
+    AppState.routeWeather = { status: 'loading', points: [], rainPoints: [] };
+    updateRouteWeatherNote();
+    try {
+        await Promise.all(routes.map(async route => {
+            route.weather = route.real
+                ? await fetchWeatherForRoute(route, destination, origin, controller.signal)
+                : { status: 'unavailable', route, destination, points: [], rainPoints: [], rainExposureScore: null };
+        }));
+        if (requestId !== AppState.routeComparisonRequestId) return;
+        const available = routes.some(route => route.weather?.status === 'ready');
+        AppState.routeWeatherComparison = {
+            status: available ? 'ready' : 'unavailable',
+            routes
+        };
+        AppState.routeWeather = AppState.selectedRoute?.weather || { status: 'unavailable', points: [], rainPoints: [] };
+        if (!AppState.isNavigating) {
+            renderRouteOptions();
+            renderRouteMapPreview(routes, AppState.selectedRoute);
+        }
+        updateRouteWeatherNote();
+        showRainAlertIfNeeded();
+    } finally {
+        clearTimeout(timeoutId);
+    }
+}
+
 async function updateRouteWeather(route, destination, origin) {
     if (!route || !destination || !origin) return;
     const requestId = (AppState.routeWeatherRequestId || 0) + 1;
@@ -1849,30 +2933,25 @@ async function updateRouteWeather(route, destination, origin) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 20000);
     try {
-        const samplePoints = getRouteSamplePoints(route, destination, origin);
-        const forecasts = await Promise.all(samplePoints.map(point =>
-            fetchWeatherForecastAt(point, point.etaMinutes, controller.signal)
-        ));
+        route.weather = await fetchWeatherForRoute(route, destination, origin, controller.signal);
         if (requestId !== AppState.routeWeatherRequestId) return;
-        const rainPoints = forecasts.filter(point =>
-            point.precipitationProbability >= 40 ||
-            point.precipitationMm >= 0.1 ||
-            (point.weatherCode >= 51 && point.weatherCode <= 99)
-        );
+        route.weather.key = key;
         AppState.routeWeather = {
-            status: 'ready',
+            ...route.weather,
             key,
-            route,
-            destination,
-            points: forecasts,
-            rainPoints
         };
+        AppState.routeWeatherComparison = {
+            status: route.weather.status,
+            routes: AppState.routeOptions
+        };
+        renderRouteOptions();
         updateRouteWeatherNote();
         showRainAlertIfNeeded();
     } catch (error) {
         if (requestId !== AppState.routeWeatherRequestId) return;
         console.error('Route weather check failed:', error);
-        AppState.routeWeather = { status: 'unavailable', key, points: [], error: error.message };
+        route.weather = { status: 'unavailable', key, points: [], rainPoints: [], rainExposureScore: null, error: error.message };
+        AppState.routeWeather = route.weather;
         updateRouteWeatherNote();
         document.getElementById('rain-alert-card').classList.add('hidden');
     } finally {
@@ -1885,18 +2964,24 @@ function updateRouteWeatherNote() {
     if (!note) return;
     const weather = AppState.routeWeather;
     let icon = 'fa-cloud-sun';
-    let text = 'Checking weather at several points along this route…';
+    let text = routeText('weatherChecking');
     if (weather?.status === 'ready') {
         if (weather.rainPoints.length) {
             icon = 'fa-cloud-showers-heavy';
             const point = weather.rainPoints[0];
-            text = `Rain may be possible about ${point.distanceKm.toFixed(1)} km ahead. Forecasts are approximate.`;
+            text = routeText('rainMayBePossible', {
+                distance: point.distanceKm.toFixed(1),
+                minutes: point.etaMinutes
+            });
         } else {
-            text = 'No rain signal at sampled route points during the estimated trip. Forecasts can change.';
+            text = routeText('noRainSignalSelected', {
+                count: weather.points?.length || 0,
+                probability: Number.isFinite(weather.rainExposureScore) ? Math.round(weather.rainExposureScore) : '—'
+            });
         }
     } else if (weather?.status === 'unavailable') {
         icon = 'fa-circle-exclamation';
-        text = 'Live route weather is unavailable. No weather alert is being shown.';
+        text = routeText('weatherUnavailable');
     }
     const iconElement = document.createElement('i');
     iconElement.className = `fas ${icon}`;
@@ -1918,7 +3003,7 @@ function showRainAlertIfNeeded() {
     const timeZone = AppState.selectedDestination?.timeZone || AppState.routeTimeZone || 'Asia/Jakarta';
     const city = getCityForCoordinates(AppState.selectedDestination?.lat, AppState.selectedDestination?.lng);
     const arrivalTime = formatTimeInTimeZone(new Date(Date.now() + point.etaMinutes * 60000), timeZone);
-    document.getElementById('rain-alert-title').textContent = severe ? 'Severe weather ahead' : 'Rain possible along your route';
+    document.getElementById('rain-alert-title').textContent = severe ? 'Heavy rain may be ahead' : 'Rain may be possible along your route';
     document.getElementById('rain-alert-summary').textContent =
         `Rain may be possible about ${point.distanceKm.toFixed(1)} km ahead, in roughly ${point.etaMinutes} min (${arrivalTime} ${city?.zoneLabel || ''}).`;
     const probability = Number.isFinite(point.precipitationProbability)
@@ -1949,6 +3034,8 @@ function dismissRainAlert() {
 
 function closeNavModal() {
     document.getElementById('nav-modal').classList.remove('active');
+    (AppState.routePreviewLayers || []).forEach(layer => AppState.map?.removeLayer(layer));
+    AppState.routePreviewLayers = [];
 }
 
 function startNavigation() {
@@ -1961,18 +3048,47 @@ function startNavigation() {
     const origin = AppState.routeOrigin || getRouteOrigin();
     if (!origin) return;
     AppState.isNavigating = true;
+    AppState.navigationStatus = navigationText('gpsNavigation');
+    AppState.navigationLastRerouteAt = 0;
+    AppState.navigationLastSpokenStep = null;
+    AppState.navigationArrivalAnnounced = false;
+    AppState.navigationProgress = null;
+    updateMapLocation();
+    startLocationWatch();
+    if (!AppState.currentLocation) checkGeolocation();
     const createdAt = new Date().toISOString();
-    AppState.journeyHistory.unshift({
+    const journey = {
+        id: `journey-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         from: origin.label,
         to: AppState.selectedDestination.name,
         createdAt,
         timeZone: AppState.selectedDestination.timeZone || origin.timeZone || 'Asia/Jakarta',
         cityName: AppState.selectedDestination.cityName || AppState.selectedCity?.name || '',
         distance: AppState.selectedRoute.distance,
-        time: AppState.selectedRoute.time
-    });
+        time: AppState.selectedRoute.time,
+        status: 'in-progress',
+        destination: {
+            id: String(AppState.selectedDestination.id || ''),
+            name: AppState.selectedDestination.name,
+            address: AppState.selectedDestination.address || AppState.selectedDestination.fullName || 'Address unavailable',
+            lat: Number(AppState.selectedDestination.lat),
+            lng: Number(AppState.selectedDestination.lng),
+            cityName: AppState.selectedDestination.cityName || AppState.selectedCity?.name || '',
+            timeZone: AppState.selectedDestination.timeZone || origin.timeZone || 'Asia/Jakarta',
+            zoneLabel: AppState.selectedDestination.zoneLabel || origin.zoneLabel || 'WIB'
+        }
+    };
+    const previousJourney = AppState.journeyHistory.find(item => item.id === AppState.activeJourneyId);
+    if (previousJourney && previousJourney.status === 'in-progress') {
+        previousJourney.status = 'stopped';
+        previousJourney.completedAt = createdAt;
+    }
+    AppState.journeyHistory.unshift(journey);
+    AppState.activeJourneyId = journey.id;
+    AppState.arrivalSamples = 0;
     saveUserData();
     loadJourneyHistory();
+    renderActiveJourneyBanner();
 
     if (AppState.map) {
         if (AppState.routeLayer) {
@@ -1997,10 +3113,107 @@ function startNavigation() {
         showScreen('home-screen');
         setTimeout(() => {
             AppState.map.invalidateSize();
-            AppState.map.fitBounds(AppState.routeLayer.getBounds(), { padding: [50, 50] });
+            if (AppState.currentLocation) {
+                AppState.map.setView([AppState.currentLocation.lat, AppState.currentLocation.lng], Math.max(AppState.map.getZoom(), 16));
+                updateActiveNavigation(AppState.currentLocation);
+            } else {
+                AppState.map.fitBounds(AppState.routeLayer.getBounds(), { padding: [50, 50] });
+                updateNavigationGuidance(origin);
+                document.getElementById('navigation-instruction').textContent = navigationText('gpsWaiting');
+                document.getElementById('navigation-route-status').textContent = navigationText('gpsWaiting');
+                document.getElementById('navigation-guidance').classList.remove('hidden');
+            }
             showRainAlertIfNeeded();
         }, 150);
     }
+    if (AppState.currentLocation) checkActiveJourneyArrival(AppState.currentLocation);
+}
+
+function renderActiveJourneyBanner() {
+    const banner = document.getElementById('active-journey-banner');
+    const journey = AppState.journeyHistory.find(item => item.id === AppState.activeJourneyId);
+    if (!banner) return;
+    if (!journey || journey.status !== 'in-progress' || (AppState.isNavigating && AppState.selectedRoute)) {
+        banner.classList.add('hidden');
+        banner.replaceChildren();
+        return;
+    }
+    banner.classList.remove('hidden');
+    banner.innerHTML = `
+      <div><i class="fa-solid fa-route"></i><span><strong>Journey tracking active</strong><small>${escapeHtml(journey.from)} → ${escapeHtml(journey.to)} · ${hasPremiumAccess() ? 'Premium arrival detection available' : 'mark a visit manually in Free'}</small></span></div>
+      <div class="active-journey-actions">
+        <button type="button" class="btn btn-small btn-outline" onclick="finishActiveJourney(true, 'manual')"><i class="fa-solid fa-location-check"></i> Mark visited</button>
+        <button type="button" class="btn btn-small btn-outline" onclick="finishActiveJourney(false, 'manual')">End trip</button>
+      </div>
+    `;
+}
+
+function checkActiveJourneyArrival(coords) {
+    if (!hasPremiumAccess()) return;
+    const journey = AppState.journeyHistory.find(item => item.id === AppState.activeJourneyId);
+    if (!journey || journey.status !== 'in-progress' || !journey.destination) return;
+    const accuracy = Number(coords.accuracy);
+    if (Number.isFinite(accuracy) && accuracy > 250) {
+        AppState.arrivalSamples = 0;
+        return;
+    }
+    const distance = distanceBetweenKm(
+        Number(coords.latitude ?? coords.lat),
+        Number(coords.longitude ?? coords.lng),
+        journey.destination.lat,
+        journey.destination.lng
+    ) * 1000;
+    const arrivalRadius = Math.max(120, Math.min(350, (accuracy || 80) * 1.5));
+    AppState.arrivalSamples = distance <= arrivalRadius ? (AppState.arrivalSamples || 0) + 1 : 0;
+    if (AppState.arrivalSamples >= 2) finishActiveJourney(true, 'location');
+}
+
+function finishActiveJourney(visited, source = 'manual') {
+    const journey = AppState.journeyHistory.find(item => item.id === AppState.activeJourneyId);
+    if (!journey || journey.status !== 'in-progress') return;
+    const completedAt = new Date().toISOString();
+    journey.status = visited ? 'visited' : 'completed';
+    journey.completedAt = completedAt;
+    if (visited && journey.destination) {
+        journey.visitedAt = completedAt;
+        journey.visitSource = source;
+        AppState.visitedPlaces.unshift({
+            id: `visit-${journey.id}`,
+            journeyId: journey.id,
+            name: journey.destination.name,
+            address: journey.destination.address,
+            lat: journey.destination.lat,
+            lng: journey.destination.lng,
+            cityName: journey.destination.cityName,
+            timeZone: journey.destination.timeZone,
+            visitedAt: completedAt,
+            source
+        });
+    }
+    AppState.activeJourneyId = null;
+    AppState.isNavigating = false;
+    AppState.arrivalSamples = 0;
+    AppState.navigationController?.abort();
+    AppState.navigationController = null;
+    AppState.navigationRequestId += 1;
+    document.getElementById('navigation-guidance')?.classList.add('hidden');
+    if (AppState.navigationMarker && AppState.map) AppState.map.removeLayer(AppState.navigationMarker);
+    AppState.navigationMarker = null;
+    updateMapLocation();
+    document.getElementById('rain-alert-card')?.classList.add('hidden');
+    saveUserData();
+    loadJourneyHistory();
+    renderActiveJourneyBanner();
+    if (source === 'location') showInlineStatus(`Arrival detected at ${journey.to}; visit saved on this device.`);
+}
+
+function showInlineStatus(message) {
+    const toast = document.getElementById('app-status-toast');
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.add('visible');
+    clearTimeout(AppState.statusToastTimer);
+    AppState.statusToastTimer = setTimeout(() => toast.classList.remove('visible'), 4500);
 }
 
 // Vehicle Functions
@@ -2022,15 +3235,18 @@ function loadVehicles() {
     AppState.vehicles.forEach((vehicle, index) => {
         const vehicleCard = document.createElement('div');
         const isActive = AppState.activeVehicle && AppState.activeVehicle.id === vehicle.id;
+        const color = getSafeVehicleColor(vehicle.color);
+        const finish = getSafeVehicleFinish(vehicle.finish);
         vehicleCard.className = 'vehicle-card' + (isActive ? ' active' : '');
         vehicleCard.innerHTML = `
-            <div class="vehicle-icon">
+            <div class="vehicle-icon finish-${finish}" style="--vehicle-color:${color}">
                 <i class="fas ${vehicleIcons[vehicle.type] || 'fa-car'}"></i>
             </div>
             <div class="vehicle-info">
                 <h4>${escapeHtml(vehicle.brand || 'Vehicle ' + (index + 1))}</h4>
                 <p>${escapeHtml(vehicle.plate || 'No plate')}</p>
                 <span class="vehicle-type-label">${escapeHtml(getVehicleTypeName(vehicle.type))}</span>
+                <span class="vehicle-appearance-label"><i class="fa-solid fa-palette"></i> ${escapeHtml(color.toUpperCase())} · ${escapeHtml(finish)}</span>
                 ${isActive ? '<span class="vehicle-active-label">Active vehicle</span>' : ''}
             </div>
             <div class="vehicle-actions">
@@ -2047,6 +3263,14 @@ function loadVehicles() {
         `;
         vehicleList.appendChild(vehicleCard);
     });
+}
+
+function getSafeVehicleColor(color) {
+    return /^#[0-9a-f]{6}$/i.test(String(color || '')) ? color : '#c62828';
+}
+
+function getSafeVehicleFinish(finish) {
+    return ['standard', 'metallic', 'matte', 'gloss'].includes(finish) ? finish : 'standard';
 }
 
 function getVehicleTypeName(type) {
@@ -2068,6 +3292,8 @@ function editVehicle(index) {
     document.getElementById('vehicle-type').value = vehicle.type;
     document.getElementById('vehicle-brand').value = vehicle.brand || '';
     document.getElementById('vehicle-plate').value = vehicle.plate || '';
+    document.getElementById('vehicle-color').value = getSafeVehicleColor(vehicle.color);
+    document.getElementById('vehicle-finish').value = getSafeVehicleFinish(vehicle.finish);
     
     if (vehicle.type === 'ev') {
         document.getElementById('vehicle-battery').value = vehicle.battery || '';
@@ -2081,6 +3307,8 @@ function editVehicle(index) {
     }
     
     updateVehicleFields();
+    updateVehicleCustomizationAvailability();
+    updateVehiclePreview();
     
     // Store editing index
     AppState.editingVehicleIndex = index;
@@ -2111,6 +3339,12 @@ function showVehicleModal() {
     }
     document.getElementById('vehicle-modal-title').textContent =
         AppState.editingVehicleIndex === undefined ? 'Add a vehicle' : 'Edit vehicle';
+    if (AppState.editingVehicleIndex === undefined) {
+        document.getElementById('vehicle-color').value = '#c62828';
+        document.getElementById('vehicle-finish').value = 'standard';
+    }
+    updateVehicleCustomizationAvailability();
+    updateVehiclePreview();
     document.getElementById('vehicle-modal').classList.add('active');
 }
 
@@ -2119,6 +3353,8 @@ function closeVehicleModal() {
     document.getElementById('vehicle-form').reset();
     document.getElementById('ev-fields').classList.add('hidden');
     document.getElementById('truck-fields').classList.add('hidden');
+    updateVehicleCustomizationAvailability();
+    updateVehiclePreview();
     AppState.editingVehicleIndex = undefined;
     document.getElementById('vehicle-modal-title').textContent = 'Add a vehicle';
 }
@@ -2138,16 +3374,52 @@ function updateVehicleFields() {
     }
 }
 
+function updateVehicleCustomizationAvailability() {
+    const color = document.getElementById('vehicle-color');
+    const finish = document.getElementById('vehicle-finish');
+    const note = document.getElementById('vehicle-premium-note');
+    const unlock = document.getElementById('vehicle-premium-unlock');
+    if (!color || !finish) return;
+    const locked = !hasPremiumAccess();
+    color.disabled = locked;
+    finish.disabled = locked;
+    if (note) note.textContent = locked
+        ? 'Vehicle colors and finishes are a Premium feature. Existing basic vehicle details remain editable.'
+        : 'Adjust the saved vehicle color and finish; this demo saves your choice in this browser.';
+    unlock?.classList.toggle('hidden', !locked);
+}
+
+function updateVehiclePreview() {
+    const color = document.getElementById('vehicle-color')?.value || '#c62828';
+    const finish = getSafeVehicleFinish(document.getElementById('vehicle-finish')?.value);
+    const value = document.getElementById('vehicle-color-value');
+    const preview = document.getElementById('vehicle-preview');
+    if (value) value.textContent = getSafeVehicleColor(color).toUpperCase();
+    if (preview) {
+        preview.style.setProperty('--vehicle-color', getSafeVehicleColor(color));
+        preview.className = `vehicle-preview finish-${finish}`;
+    }
+}
+
 function handleAddVehicle(event) {
     event.preventDefault();
 
+    const existingVehicle = AppState.editingVehicleIndex !== undefined
+        ? AppState.vehicles[AppState.editingVehicleIndex]
+        : null;
     const vehicle = {
         id: AppState.editingVehicleIndex !== undefined
             ? AppState.vehicles[AppState.editingVehicleIndex]?.id
             : Date.now(),
         type: document.getElementById('vehicle-type').value,
         brand: document.getElementById('vehicle-brand').value,
-        plate: document.getElementById('vehicle-plate').value
+        plate: document.getElementById('vehicle-plate').value,
+        color: hasPremiumAccess()
+            ? getSafeVehicleColor(document.getElementById('vehicle-color').value)
+            : getSafeVehicleColor(existingVehicle?.color),
+        finish: hasPremiumAccess()
+            ? getSafeVehicleFinish(document.getElementById('vehicle-finish').value)
+            : getSafeVehicleFinish(existingVehicle?.finish)
     };
 
     // Add EV-specific fields
@@ -2213,23 +3485,64 @@ function loadJourneyHistory() {
                 <p class="text-muted">${t('startNavigating')}</p>
             </div>
         `;
-        return;
+    } else {
+        AppState.journeyHistory.forEach(journey => {
+            const journeyCard = document.createElement('article');
+            journeyCard.className = 'place-card journey-card';
+            const timeZone = journey.timeZone || cities.find(city => city.name === journey.cityName)?.timeZone || 'Asia/Jakarta';
+            const status = journey.status === 'in-progress' ? 'In progress'
+                : journey.status === 'visited' ? 'Visited'
+                    : journey.status === 'shared' ? 'Shared journey'
+                        : journey.status === 'stopped' ? 'Stopped' : 'Journey saved';
+            journeyCard.innerHTML = `
+                <h4>${escapeHtml(journey.from)} → ${escapeHtml(journey.to)}</h4>
+                <span class="journey-status">${escapeHtml(status)}</span>
+                <div class="meta">
+                    <span><i class="fas fa-calendar"></i> ${escapeHtml(formatJourneyTimestamp(journey, timeZone))}</span>
+                    <span><i class="fas fa-road"></i> ${escapeHtml(journey.distance || 'Distance unavailable')}</span>
+                    <span><i class="fas fa-clock"></i> ${escapeHtml(journey.time || 'Duration unavailable')}</span>
+                </div>
+            `;
+            const actions = document.createElement('div');
+            actions.className = 'journey-actions';
+            const shareButton = document.createElement('button');
+            shareButton.type = 'button';
+            shareButton.className = 'btn btn-outline btn-small';
+            shareButton.innerHTML = '<i class="fa-solid fa-share-nodes"></i> Share journey';
+            shareButton.addEventListener('click', () => prepareJourneyShare(journey.id));
+            actions.appendChild(shareButton);
+            if (journey.status === 'in-progress' && journey.id === AppState.activeJourneyId) {
+                const visitedButton = document.createElement('button');
+                visitedButton.type = 'button';
+                visitedButton.className = 'btn btn-primary btn-small';
+                visitedButton.textContent = 'Mark visited';
+                visitedButton.addEventListener('click', () => finishActiveJourney(true, 'manual'));
+                actions.appendChild(visitedButton);
+            }
+            journeyCard.appendChild(actions);
+            historyList.appendChild(journeyCard);
+        });
     }
 
-    AppState.journeyHistory.forEach(journey => {
-        const journeyCard = document.createElement('div');
-        journeyCard.className = 'place-card';
-        const timeZone = journey.timeZone || cities.find(city => city.name === journey.cityName)?.timeZone || 'Asia/Jakarta';
-        journeyCard.innerHTML = `
-            <h4>${escapeHtml(journey.from)} → ${escapeHtml(journey.to)}</h4>
-            <div class="meta">
-                <span><i class="fas fa-calendar"></i> ${escapeHtml(formatJourneyTimestamp(journey, timeZone))}</span>
-                <span><i class="fas fa-road"></i> ${escapeHtml(journey.distance)}</span>
-                <span><i class="fas fa-clock"></i> ${escapeHtml(journey.time)}</span>
-            </div>
-        `;
-        historyList.appendChild(journeyCard);
-    });
+    const visitedList = document.getElementById('visited-places-list');
+    if (visitedList) {
+        visitedList.replaceChildren();
+        if (!AppState.visitedPlaces.length) {
+            visitedList.innerHTML = '<div class="empty-state"><i class="fa-solid fa-location-dot"></i><p>No visited places yet.</p><p class="text-muted">Arrivals detected during a journey appear here.</p></div>';
+        } else {
+            AppState.visitedPlaces.forEach(place => {
+                const card = document.createElement('article');
+                card.className = 'place-card visited-place-card';
+                const timeZone = place.timeZone || cities.find(city => city.name === place.cityName)?.timeZone || 'Asia/Jakarta';
+                card.innerHTML = `
+                  <h4>${escapeHtml(place.name)}</h4>
+                  <p>${escapeHtml(place.address || place.cityName || 'Address unavailable')}</p>
+                  <div class="meta"><span><i class="fa-solid fa-calendar-check"></i> ${escapeHtml(formatTimestampInTimeZone(place.visitedAt, timeZone))}</span><span>${place.source === 'location' ? 'Location arrival' : 'Marked visited'}</span></div>
+                `;
+                visitedList.appendChild(card);
+            });
+        }
+    }
 }
 
 function formatJourneyTimestamp(journey, timeZone) {
@@ -2241,6 +3554,108 @@ function formatJourneyTimestamp(journey, timeZone) {
     const date = new Date(`${journey.date}T12:00:00Z`);
     const locale = currentLanguage === 'id' ? 'id-ID' : 'en-GB';
     return `Date only · ${new Intl.DateTimeFormat(locale, { timeZone, day: '2-digit', month: 'short', year: 'numeric' }).format(date)}`;
+}
+
+function prepareJourneyShare(journeyId) {
+    const journey = AppState.journeyHistory.find(item => item.id === journeyId);
+    if (!journey) return;
+    AppState.sharingJourneyId = journeyId;
+    const limit = hasPremiumAccess() ? PREMIUM_JOURNEY_SHARE_LIMIT : 2;
+    const countField = document.getElementById('journey-share-count');
+    countField.max = String(limit);
+    countField.value = String(Math.min(limit, 2));
+    document.getElementById('journey-share-limit').textContent = hasPremiumAccess()
+        ? `Premium supports up to ${limit} friends on one journey link.`
+        : 'Free journeys can be shared with up to 2 friends.';
+    document.getElementById('journey-share-modal').classList.add('active');
+}
+
+function closeJourneyShareModal() {
+    document.getElementById('journey-share-modal').classList.remove('active');
+    AppState.sharingJourneyId = null;
+}
+
+async function handleJourneyShare(event) {
+    event.preventDefault();
+    const journey = AppState.journeyHistory.find(item => item.id === AppState.sharingJourneyId);
+    if (!journey) {
+        closeJourneyShareModal();
+        return;
+    }
+    const recipientCount = Number(document.getElementById('journey-share-count').value);
+    const limit = hasPremiumAccess() ? PREMIUM_JOURNEY_SHARE_LIMIT : 2;
+    if (!Number.isInteger(recipientCount) || recipientCount < 1 || recipientCount > limit) {
+        document.getElementById('journey-share-limit').textContent = `Choose between 1 and ${limit} friends for this plan.`;
+        return;
+    }
+    const snapshot = {
+        version: 1,
+        journey: {
+            from: String(journey.from || 'Starting point').slice(0, 100),
+            to: String(journey.to || 'Destination').slice(0, 100),
+            createdAt: journey.createdAt || journey.timestamp || new Date().toISOString(),
+            timeZone: journey.timeZone || 'Asia/Jakarta',
+            cityName: String(journey.cityName || '').slice(0, 80),
+            distance: String(journey.distance || '').slice(0, 60),
+            time: String(journey.time || '').slice(0, 40),
+            recipientCount
+        }
+    };
+    const shareUrl = `${location.origin}${location.pathname}#shared-journey=${encodeURIComponent(JSON.stringify(snapshot))}`;
+    if (shareUrl.length > 20000) {
+        showInlineStatus('This journey snapshot is too large to share.');
+        return;
+    }
+    try {
+        await navigator.clipboard.writeText(shareUrl);
+        closeJourneyShareModal();
+        showInlineStatus('Journey snapshot link copied. Share it privately; it can be forwarded.');
+    } catch (error) {
+        console.error('Could not copy the journey share link:', error);
+        prompt('Copy this journey snapshot link and share it privately:', shareUrl);
+        closeJourneyShareModal();
+    }
+}
+
+function processSharedJourneyInvite() {
+    const encoded = new URLSearchParams(location.hash.slice(1)).get('shared-journey');
+    if (!encoded) return;
+    if (encoded.length > 20000) {
+        alert('This journey link is too large to import.');
+        return;
+    }
+    let snapshot;
+    try {
+        snapshot = JSON.parse(encoded);
+    } catch (error) {
+        console.error('Could not parse shared journey:', error);
+        alert('This journey link is invalid.');
+        return;
+    }
+    const shared = snapshot?.journey;
+    if (snapshot?.version !== 1 || !shared || typeof shared.from !== 'string' || typeof shared.to !== 'string') {
+        alert('This journey link is not supported.');
+        return;
+    }
+    if (!confirm(`Import the journey to "${shared.to.slice(0, 80)}" into this browser?`)) return;
+    const createdAt = Number.isFinite(Date.parse(shared.createdAt)) ? shared.createdAt : new Date().toISOString();
+    const timeZone = cities.some(city => city.timeZone === shared.timeZone) ? shared.timeZone : 'Asia/Jakarta';
+    AppState.journeyHistory.unshift({
+        id: `shared-journey-${Date.now()}`,
+        from: shared.from.slice(0, 100),
+        to: shared.to.slice(0, 100),
+        createdAt,
+        timeZone,
+        cityName: String(shared.cityName || '').slice(0, 80),
+        distance: String(shared.distance || '').slice(0, 60),
+        time: String(shared.time || '').slice(0, 40),
+        status: 'shared',
+        importedAt: new Date().toISOString()
+    });
+    saveUserData();
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+    navigateTo('history');
+    showInlineStatus('Journey snapshot imported. It is saved only in this browser.');
 }
 
 // Saved Places Functions
@@ -2278,10 +3693,16 @@ function loadSavedPlaces() {
 }
 
 function requirePremiumForLists() {
-    if (AppState.currentUser?.isPremium) return true;
-    showScreen('premium-screen');
-    alert('Shared lists are a Premium demo feature. Enable the Premium demo to try them.');
-    return false;
+    return requirePremiumForFeature('lists', 'Friends, Dates, and custom shared lists are included with Premium.');
+}
+
+function getListAchievements(stats) {
+    return [
+        { label: 'First outing', detail: 'Complete your first weekly visit', unlocked: stats.visitCount >= 1 },
+        { label: 'Four-week streak', detail: 'Visit together for 4 consecutive weeks', unlocked: stats.streak >= 4 },
+        { label: '12-week streak', detail: 'Keep a 12-week shared streak', unlocked: stats.streak >= 12 },
+        { label: 'Place collector', detail: 'Visit 5 places from this list', unlocked: stats.uniquePlaces >= 5 }
+    ];
 }
 
 function openSharedListModal() {
@@ -2424,6 +3845,13 @@ function renderSharedListDetail(list) {
     if (!detail || !list) return;
     const stats = getListWeeklyStats(list);
     const progress = stats.completedThisWeek ? 100 : 0;
+    const achievements = getListAchievements(stats).map(achievement => `
+        <div class="achievement ${achievement.unlocked ? 'unlocked' : 'locked'}">
+          <i class="fa-solid ${achievement.unlocked ? 'fa-trophy' : 'fa-lock'}"></i>
+          <span><strong>${escapeHtml(achievement.label)}</strong><small>${escapeHtml(achievement.detail)}</small></span>
+          <b>${achievement.unlocked ? 'Earned' : 'Locked'}</b>
+        </div>
+    `).join('');
     const visitOptions = list.places.map(place =>
         `<option value="${escapeHtml(place.id)}">${escapeHtml(place.name)}</option>`
     ).join('');
@@ -2453,6 +3881,7 @@ function renderSharedListDetail(list) {
           <div class="shared-list-stat"><strong>${list.places.length}</strong><span>saved places</span></div>
         </div>
         <div class="weekly-progress"><span>This week</span><div class="weekly-progress-track"><span style="width:${progress}%"></span></div><strong>${stats.completedThisWeek ? 'Complete' : '1 visit needed'}</strong></div>
+        <div class="achievement-list"><h3>Achievements</h3>${achievements}</div>
         <div class="weekly-activity">
           <label for="weekly-visit-place">Log a visit together
             <select id="weekly-visit-place" ${list.places.length ? '' : 'disabled'}>
@@ -2554,9 +3983,22 @@ function completeWeeklyVisit(listId) {
         loggedBy: AppState.currentUser?.username || 'You'
     });
     list.points = pointsBefore + 50 + (nextStreak % 4 === 0 ? 100 : 0);
+    AppState.visitedPlaces.unshift({
+        id: `list-visit-${Date.now()}`,
+        name: place.name,
+        address: place.address || 'Address unavailable',
+        lat: place.lat,
+        lng: place.lng,
+        cityName: list.cityName,
+        timeZone: list.timeZone,
+        visitedAt: visitedAt.toISOString(),
+        source: 'shared-list'
+    });
     saveUserData();
     renderSharedLists();
     renderSharedListDetail(list);
+    loadJourneyHistory();
+    showInlineStatus(`Weekly visit complete · +${50 + (nextStreak % 4 === 0 ? 100 : 0)} points.`);
 }
 
 function deleteSharedList(listId) {
@@ -2879,6 +4321,11 @@ const voiceSamplePhrases = {
         'Is it going to rain ahead?',
         'Find a nearby restaurant.',
         'Find another route.'
+    ],
+    'ar': [
+        'هل ستمطر على الطريق؟',
+        'ابحث عن مقهى قريب.',
+        'اختر أسرع مسار.'
     ]
 };
 
@@ -2892,7 +4339,11 @@ const voiceLanguageCodes = {
     'bal': 'bal-ID',
     'btk': 'btk-ID',
     'id-medan': 'id-ID',
-    'en': 'en-US'
+    'en': 'en-US',
+    'ar': 'ar-SA',
+    'ar-EG': 'ar-EG',
+    'ar-LB': 'ar-LB',
+    'ar-Gulf': 'ar-SA'
 };
 
 let currentVoiceLanguage = 'id';
@@ -2925,10 +4376,14 @@ function handlePremiumUpgrade() {
             const confirmed = confirm('Enable the Premium demo features? No payment or subscription will be created.');
             if (confirmed) {
                 AppState.currentUser.isPremium = true;
+                AppState.currentUser.premiumSource = 'demo';
+                delete AppState.currentUser.premiumExpiresAt;
+                AppState.pendingPremiumNotice = '';
                 saveUserData();
                 updateUI();
                 renderSharedLists();
-                alert('Premium demo features are enabled in this browser.');
+                loadVehicles();
+                showInlineStatus('Premium demo features are enabled in this browser. No payment was taken.');
             }
         }
     }
@@ -3045,11 +4500,44 @@ function processVoiceCommand(command) {
 }
 
 // Referral Functions
-function copyReferralCode() {
-    const code = document.getElementById('referral-code').textContent;
-    navigator.clipboard.writeText(code).then(() => {
-        alert('Referral code copied!');
-    });
+async function copyReferralCode() {
+    const code = ensureReferralCode();
+    if (!code) {
+        showScreen('login-screen');
+        return;
+    }
+    try {
+        await navigator.clipboard.writeText(code);
+        showInlineStatus('Referral code copied.');
+    } catch (error) {
+        console.error('Could not copy the referral code:', error);
+        prompt('Copy your LEAD referral code:', code);
+    }
+}
+
+async function copyReferralInvite() {
+    const code = ensureReferralCode();
+    if (!code) {
+        showScreen('login-screen');
+        return;
+    }
+    const inviteUrl = `${location.origin}${location.pathname}#ref=${encodeURIComponent(code)}`;
+    try {
+        await navigator.clipboard.writeText(inviteUrl);
+        showInlineStatus('Invite link copied. Registrations are demo-tracked on this device.');
+    } catch (error) {
+        console.error('Could not copy the referral invite link:', error);
+        prompt('Copy this LEAD invite link:', inviteUrl);
+    }
+}
+
+function processReferralInvite() {
+    const code = new URLSearchParams(location.hash.slice(1)).get('ref') ||
+        new URLSearchParams(location.search).get('ref');
+    if (!code || !/^LEAD-[A-Z0-9]{6,12}$/i.test(code)) return;
+    const input = document.getElementById('reg-referral-code');
+    if (input) input.value = code.toUpperCase();
+    if (!AppState.currentUser) showScreen('register-screen');
 }
 
 // Presentation Mode - Auto tour through features

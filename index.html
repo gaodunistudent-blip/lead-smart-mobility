@@ -49,7 +49,7 @@
       <div id="app-startup-error" class="startup-error" role="alert" hidden></div>
 
       <main class="content-area">
-        <section id="welcome-screen" class="screen active">
+        <section id="welcome-screen" class="screen">
           <div class="welcome-layout">
             <div class="welcome-copy">
               <span class="eyebrow" data-i18n="welcomeEyebrow">WELCOME TO LEAD</span>
@@ -76,7 +76,7 @@
 
         <section id="login-screen" class="screen auth-screen">
           <div class="auth-card">
-            <button class="back-link" onclick="showScreen('welcome-screen')"><i class="fa-solid fa-arrow-left"></i> Back</button>
+            <button class="back-link" onclick="showScreen('home-screen')"><i class="fa-solid fa-arrow-left"></i> Back to map</button>
             <span class="eyebrow">GOOD TO SEE YOU</span>
             <h1>Sign in to LEAD</h1>
             <p>This prototype uses local demo sign-in; it does not send your password to a server.</p>
@@ -93,7 +93,7 @@
 
         <section id="register-screen" class="screen auth-screen">
           <div class="auth-card">
-            <button class="back-link" onclick="showScreen('welcome-screen')"><i class="fa-solid fa-arrow-left"></i> Back</button>
+            <button class="back-link" onclick="showScreen('home-screen')"><i class="fa-solid fa-arrow-left"></i> Back to map</button>
             <span class="eyebrow">MAKE IT YOURS</span>
             <h1>Create your profile</h1>
             <p>Registration is simulated in this prototype and saved only in your browser.</p>
@@ -104,6 +104,9 @@
               <input id="reg-email" type="email" autocomplete="email" required placeholder="you@example.com">
               <label for="reg-password">Password</label>
               <input id="reg-password" type="password" autocomplete="new-password" required minlength="4" placeholder="At least 4 characters">
+              <label for="reg-referral-code">Invite code <span class="text-muted">(optional)</span></label>
+              <input id="reg-referral-code" type="text" autocomplete="off" placeholder="LEAD-ABC123">
+              <p class="form-help">Referral registrations are simulated and stored only in this browser.</p>
               <label for="reg-language">Language</label>
               <select id="reg-language"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select>
               <button class="btn btn-primary btn-block" type="submit">Create profile <i class="fa-solid fa-arrow-right"></i></button>
@@ -112,52 +115,61 @@
           </div>
         </section>
 
-        <section id="home-screen" class="screen">
-          <div class="page-heading heading-row">
-            <div><span class="eyebrow" data-i18n="dashboard">YOUR DASHBOARD</span><h1 id="user-name">Welcome to LEAD</h1><p data-i18n="dashboardPrompt">Where would you like to go today?</p></div>
-            <div class="weather-pill" id="current-weather"><i class="fa-solid fa-cloud-sun"></i><span>Checking local weather…</span></div>
-          </div>
-          <div class="home-grid">
-            <div class="map-panel panel">
-              <div class="map-toolbar">
-                <div><span class="panel-title" data-i18n="mapTitle">Explore the map</span><span class="panel-subtitle" data-i18n="mapSubtitle">OpenStreetMap · Indonesia</span></div>
-                <button class="btn btn-small btn-outline" onclick="centerOnCurrentLocation()"><i class="fa-solid fa-crosshairs"></i> <span data-i18n="myLocation">My location</span></button>
-              </div>
+        <section id="home-screen" class="screen active navigation-home-screen">
+          <div class="navigation-map-shell">
+            <span id="user-name" class="sr-only">Welcome to LEAD</span>
+            <span id="active-vehicle" class="sr-only">No vehicle selected</span>
+            <div class="map-search-panel">
               <form class="search-bar" onsubmit="event.preventDefault(); handleSearch();">
                 <i class="fa-solid fa-magnifying-glass"></i>
                 <input id="search-input" type="search" placeholder="Search a place or destination…" data-i18n-placeholder="searchPlaceholder" autocomplete="off">
                 <button class="btn btn-primary" type="submit" data-i18n="search">Search</button>
               </form>
               <div id="search-results-panel" class="search-results-panel hidden" aria-live="polite"></div>
-              <div id="map" role="application" aria-label="Map of Indonesia"></div>
-              <div id="map-error" class="map-error hidden" role="alert"></div>
-              <div id="rain-alert-card" class="rain-alert hidden" role="status" aria-live="polite">
-                <div class="rain-alert-icon"><i class="fa-solid fa-cloud-showers-heavy"></i></div>
-                <div class="rain-alert-copy">
-                  <strong id="rain-alert-title">Weather along your route</strong>
-                  <p id="rain-alert-summary"></p>
-                  <div id="rain-alert-details" class="rain-alert-details hidden"></div>
-                </div>
-                <div class="rain-alert-actions">
-                  <button id="rain-alert-expand" class="rain-alert-expand" onclick="toggleRainAlertDetails()" aria-expanded="false">Details</button>
-                  <button onclick="dismissRainAlert()" aria-label="Dismiss weather alert"><i class="fa-solid fa-xmark"></i></button>
-                </div>
+              <div class="map-search-actions">
+                <button class="map-action-button" onclick="centerOnCurrentLocation()"><i class="fa-solid fa-crosshairs"></i><span data-i18n="myLocation">My location</span></button>
+                <button class="map-action-button" onclick="navigateTo('explore')"><i class="fa-solid fa-compass"></i><span data-i18n="navExplore">Explore places</span></button>
+                <span class="weather-pill" id="current-weather"><i class="fa-solid fa-cloud-sun"></i><span>Checking local weather…</span></span>
               </div>
-              <div class="map-caption"><span><span class="status-dot"></span> <span data-location-status>Checking location…</span></span><span>Map © OpenStreetMap contributors</span></div>
             </div>
-            <aside class="home-side">
-              <div class="panel quick-panel">
-                <div class="panel-heading"><div><span class="eyebrow">QUICK ACCESS</span><h2>Your vehicle</h2></div><i class="fa-solid fa-car-side panel-icon"></i></div>
-                <div class="active-vehicle-card"><span class="vehicle-mini-icon"><i class="fa-solid fa-motorcycle"></i></span><div><strong id="active-vehicle">No vehicle selected</strong><small>Active for route planning</small></div></div>
-                <button class="btn btn-outline btn-block" onclick="navigateTo('vehicle')">Manage vehicles</button>
+            <div id="map" role="application" aria-label="Map of Indonesia"></div>
+            <div id="map-error" class="map-error hidden" role="alert"></div>
+            <div id="rain-alert-card" class="rain-alert hidden" role="status" aria-live="polite">
+              <div class="rain-alert-icon"><i class="fa-solid fa-cloud-showers-heavy"></i></div>
+              <div class="rain-alert-copy">
+                <strong id="rain-alert-title">Weather along your route</strong>
+                <p id="rain-alert-summary"></p>
+                <div id="rain-alert-details" class="rain-alert-details hidden"></div>
               </div>
-              <div class="panel explore-panel">
-                <div class="panel-heading"><div><span class="eyebrow">DISCOVER</span><h2>Explore nearby</h2></div><i class="fa-solid fa-location-dot panel-icon"></i></div>
-                <p>Browse local highlights and useful places across Indonesia.</p>
-                <button class="btn btn-primary btn-block" onclick="navigateTo('explore')">Browse cities <i class="fa-solid fa-arrow-right"></i></button>
+              <div class="rain-alert-actions">
+                <button id="rain-alert-expand" class="rain-alert-expand" onclick="toggleRainAlertDetails()" aria-expanded="false">Details</button>
+                <button onclick="dismissRainAlert()" aria-label="Dismiss weather alert"><i class="fa-solid fa-xmark"></i></button>
               </div>
-              <div class="panel safety-note"><i class="fa-solid fa-shield-heart"></i><p><strong>Travel thoughtfully.</strong><br>Routes and weather in this demo may be estimates. Always follow local road signs.</p></div>
-            </aside>
+            </div>
+            <section id="navigation-guidance" class="navigation-guidance hidden" aria-live="polite">
+              <div class="navigation-guidance-main">
+                <span class="navigation-turn-icon"><i id="navigation-turn-icon" class="fa-solid fa-arrow-up"></i></span>
+                <div class="navigation-turn-copy">
+                  <small id="navigation-guidance-label">NEXT TURN</small>
+                  <strong id="navigation-instruction">Continue to your destination</strong>
+                  <span id="navigation-road-name"></span>
+                </div>
+                <strong id="navigation-turn-distance" class="navigation-turn-distance"></strong>
+              </div>
+              <div class="navigation-guidance-summary">
+                <span><strong id="navigation-remaining-time">--</strong><small id="navigation-remaining-label">remaining</small></span>
+                <span><strong id="navigation-remaining-distance">--</strong><small id="navigation-distance-label">distance</small></span>
+                <span id="navigation-route-status" class="navigation-route-status">GPS navigation</span>
+              </div>
+              <div class="navigation-guidance-actions">
+                <button class="btn btn-small btn-outline" onclick="centerOnCurrentLocation()"><i class="fa-solid fa-crosshairs"></i> <span id="navigation-recenter-label">Recenter</span></button>
+                <button class="btn btn-small btn-outline" onclick="toggleNavigationVoice()" aria-label="Toggle voice guidance" aria-pressed="true"><i id="navigation-voice-icon" class="fa-solid fa-volume-high"></i></button>
+                <button class="btn btn-small btn-outline" onclick="finishActiveJourney(true, 'manual')"><span id="navigation-arrived-label">Arrived</span></button>
+                <button class="btn btn-small btn-primary" onclick="finishActiveJourney(false, 'manual')"><span id="navigation-end-label">End</span></button>
+              </div>
+            </section>
+            <div class="map-caption"><span><span class="status-dot"></span> <span data-location-status>Checking location…</span></span><span>Map © OpenStreetMap contributors</span></div>
+            <div id="active-journey-banner" class="active-journey-banner hidden" role="status" aria-live="polite"></div>
           </div>
         </section>
 
@@ -184,6 +196,7 @@
               <div class="category-browser-heading"><div><span class="eyebrow">DISCOVER NEARBY</span><h2>Find a place by category</h2></div><span id="category-source" class="data-source-badge">Curated examples</span></div>
               <label class="category-search"><span class="sr-only">Search place categories</span><i class="fa-solid fa-magnifying-glass"></i><input id="category-search" type="search" placeholder="Search 50+ categories…" oninput="renderCategoryBrowser(this.value)"></label>
               <div id="category-groups" class="category-groups"></div>
+              <p id="discovery-premium-note" class="premium-inline-note" aria-live="polite"></p>
             </div>
             <div class="filter-row">
               <label><span>Search these places</span><input id="place-text-filter" type="search" placeholder="Name or address…" oninput="filterPlaces()"></label>
@@ -205,8 +218,11 @@
             <div class="panel voice-panel">
               <div class="panel-heading"><div><span class="eyebrow">VOICE CONTROL</span><h2>Talk to LEAD</h2></div><i class="fa-solid fa-microphone-lines panel-icon"></i></div>
               <div class="voice-center"><button id="voice-btn" class="voice-button" onclick="toggleVoice()" aria-label="Start voice input"><i class="fa-solid fa-microphone"></i></button><strong id="voice-status">Tap the microphone to speak</strong><small>Speech recognition depends on browser support and permission.</small></div>
-              <label for="voice-language">Voice language</label>
-              <select id="voice-language" onchange="changeVoiceLanguage(this.value)"><option value="id">Bahasa Indonesia</option><option value="jv">Javanese</option><option value="su">Sundanese</option><option value="mad">Madurese</option><option value="min">Minangkabau</option><option value="bug">Buginese</option><option value="bal">Balinese</option><option value="btk">Batak</option><option value="id-medan">Medan Indonesian</option><option value="en">English</option></select>
+              <label for="voice-language">AI response language & voice dialect</label>
+              <select id="voice-language" onchange="changeVoiceLanguage(this.value)">
+                <option value="id">Bahasa Indonesia</option><option value="id-medan">Medan Indonesian</option><option value="jv">Javanese</option><option value="su">Sundanese</option><option value="mad">Madurese</option><option value="min">Minangkabau</option><option value="bug">Buginese</option><option value="bal">Balinese</option><option value="btk">Batak</option><option value="en">English</option>
+                <option value="ar">Arabic · Modern Standard</option><option value="ar-EG">Arabic · Egyptian</option><option value="ar-LB">Arabic · Levantine</option><option value="ar-Gulf">Arabic · Gulf</option>
+              </select>
               <ul id="voice-sample-phrases" class="sample-phrases"></ul>
               <button class="btn btn-outline btn-block" onclick="openVoiceAIOverlay()"><i class="fa-regular fa-comment-dots"></i> Use text assistant instead</button>
             </div>
@@ -215,14 +231,16 @@
         </section>
 
         <section id="vehicle-screen" class="screen">
-          <div class="page-heading heading-row"><div><span class="eyebrow" data-i18n="personalizeRoutes">PERSONALIZE YOUR ROUTES</span><h1 data-i18n="yourVehicles">Your vehicles</h1><p data-i18n="vehicleDescription">Add up to three vehicles to get more relevant route suggestions.</p></div><button class="btn btn-primary" onclick="AppState.editingVehicleIndex = undefined; showVehicleModal()"><i class="fa-solid fa-plus"></i> <span data-i18n="addVehicle">Add vehicle</span></button></div>
+          <div class="page-heading heading-row"><div><span class="eyebrow" data-i18n="personalizeRoutes">PERSONALIZE YOUR ROUTES</span><h1 data-i18n="yourVehicles">Your vehicles</h1><p data-i18n="vehicleDescription">Add up to three vehicles. Premium adds custom colors and finishes to your garage.</p></div><button class="btn btn-primary" onclick="AppState.editingVehicleIndex = undefined; showVehicleModal()"><i class="fa-solid fa-plus"></i> <span data-i18n="addVehicle">Add vehicle</span></button></div>
           <div id="vehicle-list" class="vehicle-list"></div>
-          <div class="panel vehicle-hint"><i class="fa-solid fa-circle-info"></i><p>Vehicle-aware route suggestions are estimates in this prototype. Always verify restrictions on the road.</p></div>
+          <div class="panel vehicle-hint"><i class="fa-solid fa-circle-info"></i><p>Basic vehicle profiles are available to everyone; Premium unlocks color and finish customization. Vehicle-aware route suggestions are estimates. Always verify restrictions on the road.</p></div>
         </section>
 
         <section id="history-screen" class="screen">
-          <div class="page-heading"><span class="eyebrow" data-i18n="travelLog">YOUR TRAVEL LOG</span><h1 data-i18n="journeyHistory">Journey history</h1><p data-i18n="historyDescription">Your completed route plans are stored locally in this browser.</p></div>
-          <div id="history-list" class="panel list-panel"></div>
+          <div class="page-heading"><span class="eyebrow" data-i18n="travelLog">YOUR TRAVEL LOG</span><h1 data-i18n="journeyHistory">Journeys & visited places</h1><p data-i18n="historyDescription">Journey starts are recorded on this device. Premium can detect arrivals with location permission; otherwise mark visits yourself.</p></div>
+          <section class="history-section"><h2><i class="fa-solid fa-route"></i> Journey history</h2><div id="history-list" class="panel list-panel"></div></section>
+          <section class="history-section"><h2><i class="fa-solid fa-location-dot"></i> Visited places</h2><div id="visited-places-list" class="panel list-panel"></div></section>
+          <p class="prototype-disclaimer"><i class="fa-solid fa-circle-info"></i> Location checks run only while this app is open and after browser permission. History stays in this browser.</p>
         </section>
 
         <section id="saved-screen" class="screen">
@@ -244,47 +262,125 @@
             <div class="panel profile-menu">
               <div class="settings-row"><div><strong>Language</strong><small>Choose the app display language</small></div><select id="setting-language" onchange="changeAppLanguage(this.value)"><option value="en">English</option><option value="id">Bahasa Indonesia</option></select></div>
               <div class="settings-row"><div><strong>Location permission</strong><small>Used to center the map and estimate routes</small></div><span data-location-status class="permission-state">Not checked</span></div>
-              <div class="settings-row"><div><strong>Referral code</strong><small>Share LEAD with a friend</small></div><div class="referral"><code id="referral-code">LEAD-ID-2026</code><button class="btn btn-small btn-outline" onclick="copyReferralCode()">Copy</button></div></div>
+              <div id="guest-account-actions" class="guest-account-actions hidden"><button class="btn btn-outline" onclick="showScreen('login-screen')">Sign in</button><button class="btn btn-primary" onclick="showScreen('register-screen')">Create an account</button></div>
+              <div class="settings-row"><div><strong>Referral code</strong><small>Invite friends and track the Premium month reward</small></div><div class="referral"><code id="profile-referral-code">LEAD-ABC123</code><button class="btn btn-small btn-outline" onclick="copyReferralCode()">Copy</button></div></div>
+              <button class="menu-item" onclick="navigateTo('premium'); document.getElementById('premium-referral').scrollIntoView({behavior:'smooth'})"><i class="fa-solid fa-gift"></i><span>Referral reward progress</span><i class="fa-solid fa-chevron-right"></i></button>
               <button class="menu-item" onclick="navigateTo('vehicle')"><i class="fa-solid fa-car-side"></i><span>Manage vehicles</span><i class="fa-solid fa-chevron-right"></i></button>
               <button class="menu-item" onclick="navigateTo('history')"><i class="fa-solid fa-clock-rotate-left"></i><span>Journey history</span><i class="fa-solid fa-chevron-right"></i></button>
               <button class="menu-item" onclick="navigateTo('saved')"><i class="fa-solid fa-bookmark"></i><span>Saved places</span><i class="fa-solid fa-chevron-right"></i></button>
               <button class="menu-item" onclick="navigateTo('lists')"><i class="fa-solid fa-people-group"></i><span>Shared lists</span><i class="fa-solid fa-chevron-right"></i></button>
               <button class="menu-item" onclick="navigateTo('premium')"><i class="fa-solid fa-crown"></i><span>LEAD Premium</span><i class="fa-solid fa-chevron-right"></i></button>
-              <button class="menu-item logout-item" onclick="handleLogout()"><i class="fa-solid fa-arrow-right-from-bracket"></i><span>Sign out</span><i class="fa-solid fa-chevron-right"></i></button>
+              <button id="profile-logout" class="menu-item logout-item hidden" onclick="handleLogout()"><i class="fa-solid fa-arrow-right-from-bracket"></i><span>Sign out</span><i class="fa-solid fa-chevron-right"></i></button>
             </div>
           </div>
         </section>
 
         <section id="premium-screen" class="screen">
-          <div class="premium-hero"><span class="eyebrow">LEAD PREMIUM</span><div class="premium-crown"><i class="fa-solid fa-crown"></i></div><h1>More trips, <em>together.</em></h1><p>Shared plans and richer discovery, with the benefits clearly laid out before you subscribe.</p><button class="btn btn-primary" onclick="handlePremiumUpgrade()"><span id="premium-cta-label">Enable Premium demo</span> <i class="fa-solid fa-arrow-right"></i></button><small>Prototype only: no payment is processed, and pricing has not been configured.</small></div>
-          <div class="premium-plan panel"><div><span class="eyebrow">PREMIUM PLAN</span><h2>One plan for your crew</h2><p>Pricing and billing will appear here when subscriptions are connected.</p></div><span id="premium-status" class="premium-status">Demo access available</span></div>
-          <div class="feature-grid premium-benefits">
-            <div class="panel feature-card"><i class="fa-solid fa-people-group"></i><h3>Custom shared lists</h3><p>Create Friends lists for groups, Dates lists for two, and tailor a list for any outing.</p></div>
-            <div class="panel feature-card"><i class="fa-solid fa-map-location-dot"></i><h3>Shared saved places</h3><p>Collect places in a list and share an importable snapshot with selected people.</p></div>
-            <div class="panel feature-card"><i class="fa-solid fa-fire"></i><h3>Weekly streaks</h3><p>Log a weekly visit together, keep a streak, and see your progress at a glance.</p></div>
-            <div class="panel feature-card"><i class="fa-solid fa-star"></i><h3>Points & milestones</h3><p>Earn points for weekly activities and bonus points for four-week streak milestones.</p></div>
-            <div class="panel feature-card"><i class="fa-solid fa-magnifying-glass-location"></i><h3>Expanded discovery</h3><p>Explore a broader set of nearby restaurants, services, shopping, health, education, and attractions.</p></div>
-            <div class="panel feature-card"><i class="fa-solid fa-route"></i><h3>Mobility tools</h3><p>Keep vehicle-aware route previews, city-local time, weather context, saved places, and voice support together.</p></div>
+          <div class="premium-hero">
+            <span class="eyebrow">LEAD PREMIUM</span><div class="premium-crown"><i class="fa-solid fa-crown"></i></div>
+            <h1>More trips, <em>together.</em></h1>
+            <p>Customize your garage, keep city essentials close, automatically build a local travel log, and plan together with richer discovery.</p>
+            <button class="btn btn-primary" onclick="handlePremiumUpgrade()"><span id="premium-cta-label">Try Premium demo</span> <i class="fa-solid fa-arrow-right"></i></button>
+            <small>Demo only: no payment is taken. Monthly pricing and checkout are not configured.</small>
           </div>
-          <p class="premium-disclaimer">Sharing links create separate browser copies, not live collaborative lists. Payments, verified visits, and subscription billing are not connected in this demo.</p>
+          <div id="premium-feature-notice" class="premium-feature-notice hidden" role="status" aria-live="polite"></div>
+          <div class="premium-plan panel">
+            <div><span class="eyebrow">PREMIUM PLAN</span><h2>LEAD Premium · Monthly</h2><p>Monthly access · price to be announced · cancel and billing controls are not connected.</p></div>
+            <span id="premium-status" class="premium-status">Free plan</span>
+          </div>
+
+          <section class="premium-section" aria-labelledby="plan-comparison-title">
+            <div class="section-heading"><span class="eyebrow">CHOOSE YOUR EXPERIENCE</span><h2 id="plan-comparison-title">Free vs Premium</h2><p>Core navigation, safety, weather, and voice help stay available to everyone.</p></div>
+            <div class="comparison-scroll"><table class="comparison-table">
+              <thead><tr><th scope="col">Feature</th><th scope="col">Free</th><th scope="col">Premium</th></tr></thead>
+              <tbody>
+                <tr><th scope="row">Navigation & safety</th><td>Basic maps, routes, essential safety information</td><td>Everything in Free, plus saved offline city packs</td></tr>
+                <tr><th scope="row">City discovery</th><td>Basic search and up to 6 nearby results</td><td>64+ categories and up to 50 nearby recommendations</td></tr>
+                <tr><th scope="row">Vehicles</th><td>Up to 3 profiles with basic settings</td><td>Custom colors and finishes; full garage customization</td></tr>
+                <tr><th scope="row">Journey history</th><td>Route-start history on this device</td><td>Automatic arrival-based visited-place timeline</td></tr>
+                <tr><th scope="row">Journey sharing</th><td>Share with up to 2 friends</td><td>Extended share links for up to 10 friends</td></tr>
+                <tr><th scope="row">Shared plans</th><td>—</td><td>Friends, Dates, and custom lists with shared places</td></tr>
+                <tr><th scope="row">Streaks & points</th><td>—</td><td>Weekly goals, streaks, points, and achievements</td></tr>
+                <tr><th scope="row">Weather & voice</th><td>Basic weather alerts and voice assistance</td><td>Everything in Free; friendly in-app route weather</td></tr>
+                <tr><th scope="row">Personalization</th><td>Language and basic preferences</td><td>Prioritize favorite discovery categories and vehicle appearance</td></tr>
+              </tbody>
+            </table></div>
+          </section>
+
+          <section class="premium-section" aria-labelledby="benefits-title">
+            <div class="section-heading"><span class="eyebrow">WHAT YOU UNLOCK</span><h2 id="benefits-title">Every Premium benefit</h2><p>Useful upgrades for solo trips, groups, and dates—shown here and available to try below.</p></div>
+            <div class="feature-grid premium-benefits">
+              <article class="panel feature-card" id="benefit-vehicle"><i class="fa-solid fa-car-side"></i><h3>Vehicle customization</h3><p>Set a saved vehicle’s color and finish, and manage its details from one garage.</p></article>
+              <article class="panel feature-card" id="benefit-offline"><i class="fa-solid fa-map"></i><h3>Offline city packs</h3><p>Save a city’s place coordinates, saved spots, and journey notes for offline reference.</p></article>
+              <article class="panel feature-card" id="benefit-history"><i class="fa-solid fa-clock-rotate-left"></i><h3>Automatic journey & visit history</h3><p>Record route starts and, with location permission, automatically log arrivals and visited places.</p></article>
+              <article class="panel feature-card" id="benefit-sharing"><i class="fa-solid fa-share-nodes"></i><h3>Extended journey sharing</h3><p>Share a journey snapshot with up to 10 friends; Free sharing supports up to 2.</p></article>
+              <article class="panel feature-card" id="benefit-lists"><i class="fa-solid fa-people-group"></i><h3>Friends, Dates & custom lists</h3><p>Invite a group or partner, collect places, and keep a shared plan together.</p></article>
+              <article class="panel feature-card" id="benefit-streaks"><i class="fa-solid fa-fire"></i><h3>Weekly streaks</h3><p>Complete at least one shared-list visit each local week. Missed weeks reset the streak.</p></article>
+              <article class="panel feature-card" id="benefit-points"><i class="fa-solid fa-trophy"></i><h3>Points & achievements</h3><p>Earn points for visits, unlock streak milestones, and see achievements on each list.</p></article>
+              <article class="panel feature-card" id="benefit-discovery"><i class="fa-solid fa-magnifying-glass-location"></i><h3>Expanded discovery</h3><p>Browse 64+ categories and up to 50 nearby results across food, health, services, shopping, and more.</p></article>
+              <article class="panel feature-card" id="benefit-personalization"><i class="fa-solid fa-wand-magic-sparkles"></i><h3>Personal recommendations</h3><p>Choose favorite categories to bring the places you care about to the top of city guides.</p></article>
+              <article class="panel feature-card"><i class="fa-solid fa-cloud-sun-rain"></i><h3>Friendly weather context</h3><p>In-app route weather notes are non-intrusive. Essential weather and safety information remain Free.</p></article>
+              <article class="panel feature-card"><i class="fa-solid fa-clock"></i><h3>City-local travel context</h3><p>Keep Indonesian local time, route estimates, saved places, and basic voice guidance together.</p></article>
+              <article class="panel feature-card" id="benefit-referral"><i class="fa-solid fa-gift"></i><h3>Invite 3, earn a month</h3><p>Earn one free Premium month after 3 new people register with your code. Reward tracking is demo-only here.</p></article>
+            </div>
+          </section>
+
+          <section class="premium-section" aria-labelledby="personalization-title">
+            <div class="section-heading"><span class="eyebrow">MAKE LEAD YOURS</span><h2 id="personalization-title">Personal discovery</h2><p>Choose the categories you want to see first in every city guide.</p></div>
+            <form id="discovery-preferences-form" class="panel preferences-panel" onsubmit="saveDiscoveryPreferences(event)">
+              <fieldset><legend>Favorite categories</legend>
+                <label><input type="checkbox" name="discovery-preference" value="Food & Dining"> Food & Dining</label>
+                <label><input type="checkbox" name="discovery-preference" value="Health"> Health</label>
+                <label><input type="checkbox" name="discovery-preference" value="Shopping"> Shopping</label>
+                <label><input type="checkbox" name="discovery-preference" value="Leisure & Tourism"> Leisure & Tourism</label>
+                <label><input type="checkbox" name="discovery-preference" value="Transportation"> Transportation</label>
+                <label><input type="checkbox" name="discovery-preference" value="Education"> Education</label>
+              </fieldset>
+              <button class="btn btn-outline" type="submit"><i class="fa-solid fa-sliders"></i> Save preferences</button>
+              <span id="preferences-status" class="inline-status" aria-live="polite"></span>
+            </form>
+          </section>
+
+          <section class="premium-section" aria-labelledby="offline-title">
+            <div class="section-heading"><span class="eyebrow">READY WHEN YOU ARE</span><h2 id="offline-title">Offline city packs</h2><p>Save city places and essential trip notes on this device, then open them without a connection.</p></div>
+            <div class="panel offline-download-panel">
+              <label for="offline-map-city">Choose a city</label>
+              <div><select id="offline-map-city"><option value="">Select a city to save</option></select><button class="btn btn-primary" type="button" onclick="downloadOfflineMapPack()"><i class="fa-solid fa-download"></i> Save offline pack</button></div>
+              <p>Street-map tiles and live road routing require an online map provider; this prototype does not download third-party tiles.</p>
+            </div>
+            <div id="offline-map-packs" class="offline-map-packs"></div>
+            <div id="offline-map-detail" class="panel offline-map-detail hidden"></div>
+          </section>
+
+          <section class="premium-section" id="premium-referral" aria-labelledby="referral-reward-title">
+            <div class="section-heading"><span class="eyebrow">SHARE LEAD</span><h2 id="referral-reward-title">Invite 3 new users, earn 1 free month</h2><p>Each new registration using your referral code adds progress toward one demo month of Premium.</p></div>
+            <div class="panel referral-reward-panel">
+              <div class="referral-code-block"><span>Your invite code</span><code id="premium-referral-code">LEAD-ABC123</code><button class="btn btn-outline btn-small" type="button" onclick="copyReferralInvite()">Copy invite link</button></div>
+              <div class="referral-progress"><div class="referral-progress-heading"><strong id="referral-progress-label">0 of 3 new registrations</strong><span id="referral-reward-status">1 month reward at 3</span></div><div class="weekly-progress-track"><span id="referral-progress-bar"></span></div></div>
+              <p class="referral-demo-note"><i class="fa-solid fa-circle-info"></i> Demo tracking is local to this browser and counts simulated registrations only. Real identity/email verification and delivering subscription credit require a backend and billing integration.</p>
+            </div>
+          </section>
+
+          <p class="premium-disclaimer">Lists and journey links share snapshots, not live updates. Offline packs preserve place data and notes but not third-party basemap tiles. Visits are self-reported unless location permission detects an arrival. Premium access, pricing, verification, and payments are not connected to a production service.</p>
         </section>
       </main>
       <footer class="app-footer"><span>LEAD · Smart Mobility Platform for Indonesia</span><span>Prototype · Map data © OpenStreetMap contributors</span></footer>
     </div>
   </div>
 
-  <button id="voice-ai-fab" class="voice-ai-fab" onclick="openVoiceAIOverlay()" aria-label="Open LEAD voice assistant">
-    <i class="fa-solid fa-wand-magic-sparkles"></i><span>LEAD AI</span>
+  <button id="voice-ai-fab" class="voice-ai-fab" onclick="openVoiceAIOverlay()" aria-label="Open LEAD voice assistant" title="Open LEAD voice assistant">
+    <i class="fa-solid fa-wand-magic-sparkles"></i><span class="sr-only">LEAD AI</span>
   </button>
+  <div id="app-status-toast" class="app-status-toast" role="status" aria-live="polite"></div>
 
   <div id="nav-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="route-modal-title">
     <div class="modal-card">
       <button class="modal-close" onclick="closeNavModal()" aria-label="Close route options"><i class="fa-solid fa-xmark"></i></button>
-      <span class="eyebrow">ROUTE OPTIONS</span><h2 id="route-modal-title">Plan your journey</h2>
+      <span id="route-modal-eyebrow" class="eyebrow">ROUTE OPTIONS</span><h2 id="route-modal-title">Plan your journey</h2>
       <div id="route-options" class="route-options"></div>
       <div id="route-weather-info" class="weather-note"><i class="fa-solid fa-cloud-sun"></i><span>Checking weather…</span></div>
       <div class="shared-list-add-row"><label for="shared-list-picker">Add this place to a shared list</label><div><select id="shared-list-picker"><option value="">Choose a list</option></select><button class="btn btn-outline" onclick="addSelectedPlaceToSharedList()"><i class="fa-solid fa-people-group"></i> Add</button></div></div>
-      <div class="modal-actions"><button class="btn btn-outline" onclick="saveSelectedPlace()"><i class="fa-solid fa-bookmark"></i> Save place</button><button id="start-route-button" class="btn btn-primary" onclick="startNavigation()" disabled>Show route on map <i class="fa-solid fa-arrow-right"></i></button></div>
+      <div class="modal-actions"><button class="btn btn-outline" onclick="saveSelectedPlace()"><i class="fa-solid fa-bookmark"></i> Save place</button><button id="start-route-button" class="btn btn-primary" onclick="startNavigation()" disabled><i class="fa-solid fa-location-arrow"></i> <span data-i18n="startNavigation">Start navigation</span></button></div>
     </div>
   </div>
 
@@ -298,7 +394,27 @@
         <label for="vehicle-plate">License plate</label><input id="vehicle-plate" placeholder="Optional">
         <div id="ev-fields" class="conditional-fields hidden"><label for="vehicle-battery">Battery (%)</label><input id="vehicle-battery" type="number" min="0" max="100" placeholder="75"><label for="vehicle-range">Estimated range (km)</label><input id="vehicle-range" type="number" min="0" placeholder="400"></div>
         <div id="truck-fields" class="conditional-fields hidden"><label for="vehicle-height">Height (m)</label><input id="vehicle-height" type="number" min="0" step="0.1"><label for="vehicle-width">Width (m)</label><input id="vehicle-width" type="number" min="0" step="0.1"><label for="vehicle-weight">Weight (tonnes)</label><input id="vehicle-weight" type="number" min="0" step="0.1"></div>
+        <div class="vehicle-customization-fields">
+          <label for="vehicle-color">Vehicle color <span class="premium-field-tag">PREMIUM</span></label><div class="vehicle-color-control"><input id="vehicle-color" type="color" value="#c62828" oninput="updateVehiclePreview()"><span id="vehicle-color-value">#C62828</span></div>
+          <label for="vehicle-finish">Appearance</label><select id="vehicle-finish" onchange="updateVehiclePreview()"><option value="standard">Standard</option><option value="metallic">Metallic</option><option value="matte">Matte</option><option value="gloss">Gloss</option></select>
+          <div id="vehicle-preview" class="vehicle-preview"><i class="fa-solid fa-car-side"></i><span>Premium garage preview</span></div>
+          <p id="vehicle-premium-note" class="form-help">Vehicle colors and finishes are a Premium customization demo.</p>
+          <button id="vehicle-premium-unlock" class="btn btn-outline btn-small" type="button" onclick="closeVehicleModal(); requirePremiumForFeature('vehicle', 'Enable the Premium demo to customize saved vehicle colors and finishes.')">Unlock customization</button>
+        </div>
         <div class="modal-actions"><button class="btn btn-outline" type="button" onclick="closeVehicleModal()">Cancel</button><button class="btn btn-primary" type="submit">Save vehicle</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="journey-share-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="journey-share-title">
+    <div class="modal-card">
+      <button class="modal-close" onclick="closeJourneyShareModal()" aria-label="Close journey sharing"><i class="fa-solid fa-xmark"></i></button>
+      <span class="eyebrow">SHARE YOUR JOURNEY</span><h2 id="journey-share-title">Choose your group size</h2>
+      <form id="journey-share-form" onsubmit="handleJourneyShare(event)">
+        <label for="journey-share-count">Friends receiving this link</label><input id="journey-share-count" type="number" min="1" max="2" value="2" required>
+        <p id="journey-share-limit" class="form-help">Free journeys can be shared with up to 2 friends.</p>
+        <p class="form-help">The link contains a journey snapshot and can be forwarded. Share it privately; later changes do not sync.</p>
+        <div class="modal-actions"><button class="btn btn-outline" type="button" onclick="closeJourneyShareModal()">Cancel</button><button class="btn btn-primary" type="submit"><i class="fa-solid fa-link"></i> Create share link</button></div>
       </form>
     </div>
   </div>
@@ -320,9 +436,11 @@
   </div>
 
   <div id="voice-ai-overlay" class="chat-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="chat-title">
-    <div class="chat-window"><div class="chat-header"><div><span class="eyebrow">LEAD TRAVEL ASSISTANT</span><h2 id="chat-title">Ask about your journey</h2><small class="assistant-demo-note">Demo assistant · not a live AI service</small></div><button class="modal-close" onclick="closeVoiceAIOverlay()" aria-label="Close assistant"><i class="fa-solid fa-xmark"></i></button></div>
-      <div id="voice-ai-conversation" class="chat-conversation" aria-live="polite"><div class="voice-message ai"><i class="fa-solid fa-robot"></i><span>I can help with your selected city, route, and available place data. Responses are generated by this demo.</span></div></div>
-      <div id="voice-ai-status" class="voice-ai-status" aria-live="polite">Type a travel question, or use voice if your browser supports it.</div>
+    <div class="chat-window"><div class="chat-header"><div><span class="eyebrow">LEAD TRAVEL ASSISTANT</span><h2 id="chat-title">Ask about your journey</h2><small id="assistant-engine-note" class="assistant-demo-note">Real place search · OpenStreetMap · local assistant mode</small></div><div class="chat-header-actions"><label for="voice-ai-language" class="sr-only">AI response language and dialect</label><select id="voice-ai-language" onchange="changeVoiceLanguage(this.value)">
+      <option value="id">Bahasa Indonesia</option><option value="id-medan">Medan Indonesian</option><option value="jv">Javanese</option><option value="su">Sundanese</option><option value="mad">Madurese</option><option value="min">Minangkabau</option><option value="bug">Buginese</option><option value="bal">Balinese</option><option value="btk">Batak</option><option value="en">English</option><option value="ar">Arabic · Modern Standard</option><option value="ar-EG">Arabic · Egyptian</option><option value="ar-LB">Arabic · Levantine</option><option value="ar-Gulf">Arabic · Gulf</option>
+    </select><button class="modal-close" onclick="closeVoiceAIOverlay()" aria-label="Close assistant"><i class="fa-solid fa-xmark"></i></button></div></div>
+      <div id="voice-ai-conversation" class="chat-conversation" aria-live="polite"><div class="voice-message ai"><i class="fa-solid fa-robot"></i><span id="assistant-welcome">Ask for a place, refine the results, or ask about your trip.</span></div></div>
+      <div id="voice-ai-status" class="voice-ai-status" aria-live="polite">Searches use real OpenStreetMap data. Connect an AI model for open-ended answers.</div>
       <div class="chat-compose"><button class="btn btn-voice" onclick="toggleVoiceOverlay()" aria-label="Speak to LEAD"><i class="fa-solid fa-microphone"></i></button><input id="voice-ai-text-input" placeholder="Ask about your journey…" onkeypress="handleVoiceAIKeypress(event)"><button class="btn btn-primary" onclick="sendVoiceAIMessage()" aria-label="Send message"><i class="fa-solid fa-paper-plane"></i></button></div>
     </div>
   </div>
